@@ -1,0 +1,53 @@
+package com.wendify.rewatch;
+
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+/** Client settings, editable in-game from the mod list (Mods > ReWatch > Config) or in config/rewatch-client.toml. */
+public final class ReWatchConfig {
+    public static final ModConfigSpec SPEC;
+
+    public static final ModConfigSpec.BooleanValue AUTO_RECORD_SINGLEPLAYER;
+    public static final ModConfigSpec.BooleanValue AUTO_RECORD_MULTIPLAYER;
+    public static final ModConfigSpec.BooleanValue RECORD_CHAT;
+    public static final ModConfigSpec.BooleanValue PAUSE_WITH_GAME;
+    public static final ModConfigSpec.BooleanValue SHOW_RECORDING_HUD;
+    public static final ModConfigSpec.ConfigValue<String> FFMPEG_PATH;
+    public static final ModConfigSpec.BooleanValue FIRST_RUN_TIPS;
+    public static final ModConfigSpec.DoubleValue CAMERA_SPEED;
+    public static final ModConfigSpec.DoubleValue CAMERA_SMOOTHING;
+    public static final ModConfigSpec.IntValue SNAPSHOT_INTERVAL_SECONDS;
+
+    static {
+        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
+        b.push("recording");
+        AUTO_RECORD_SINGLEPLAYER = b.comment("Start recording automatically whenever you join a singleplayer world.")
+                .define("autoRecordSingleplayer", false);
+        AUTO_RECORD_MULTIPLAYER = b.comment("Start recording automatically whenever you join a server.")
+                .define("autoRecordMultiplayer", false);
+        RECORD_CHAT = b.comment("Record chat messages (they can still be hidden when exporting).")
+                .define("recordChat", true);
+        PAUSE_WITH_GAME = b.comment("In singleplayer, leave out the time the game is paused.")
+                .define("pauseWithGame", true);
+        SHOW_RECORDING_HUD = b.comment("Show the red recording indicator and timer.")
+                .define("showRecordingHud", true);
+        b.pop();
+        b.push("replay");
+        CAMERA_SPEED = b.comment("Free camera flying speed multiplier.")
+                .defineInRange("cameraSpeed", 1.0, 0.05, 20.0);
+        CAMERA_SMOOTHING = b.comment("Smooth (cinematic) free camera movement: 0 is direct, 0.9 is very smooth.")
+                .defineInRange("cameraSmoothing", 0.0, 0.0, 0.95);
+        SNAPSHOT_INTERVAL_SECONDS = b.comment("How often playback keeps a world snapshot for fast seeking backwards (seconds; 0 turns it off).")
+                .defineInRange("snapshotIntervalSeconds", 30, 0, 600);
+        FIRST_RUN_TIPS = b.comment("Show the quick tips the first time the editor opens.")
+                .define("firstRunTips", true);
+        b.pop();
+        b.push("export");
+        FFMPEG_PATH = b.comment("Full path to ffmpeg(.exe). Leave empty to look in rewatch/ffmpeg and on the PATH.")
+                .define("ffmpegPath", "");
+        b.pop();
+        SPEC = b.build();
+    }
+
+    private ReWatchConfig() {
+    }
+}

@@ -47,6 +47,12 @@ neoForge {
 
         client {
             client()
+            // Straight into a test world: -Pworld=<save name>, or onto the dev server: -Pmp
+            if (project.hasProperty('world')) {
+                programArguments.addAll('--quickPlaySingleplayer', project.property('world').toString())
+            } else if (project.hasProperty('mp')) {
+                programArguments.addAll('--quickPlayMultiplayer', 'localhost:25565')
+            }
         }
 
         // A dedicated server in its own folder, for checking recordings made on a multiplayer server.

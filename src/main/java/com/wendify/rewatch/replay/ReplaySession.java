@@ -1,0 +1,632 @@
+package com.wendify.rewatch.replay;
+
+import com.mojang.authlib.GameProfile;
+import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.ReWatchConfig;
+import com.wendify.rewatch.format.PacketRecord;
+import com.wendify.rewatch.format.PacketStream;
+import com.wendify.rewatch.format.RecordingMeta;
+import com.wendify.rewatch.format.RecordingReader;
+import com.wendify.rewatch.record.PacketCodec;
+import com.wendify.rewatch.record.PacketTap;
+import com.wendify.rewatch.record.WorldSnapshot;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientRegistryLayer;
+import net.minecraft.client.multiplayer.CommonListenerCookie;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.ProtocolInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.configuration.ConfigurationProtocols;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
+import net.minecraft.server.ServerLinks;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
+import net.neoforged.neoforge.network.connection.ConnectionType;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * A recording being watched. The recorded packets are fed, at the recorded pace, into the game's own networking code
+ * through a fake in-memory connection, so the vanilla client (and every mod's network handlers) rebuild the world
+ * exactly as they did when it was recorded. The viewer is a spectator camera that the recording knows nothing about.
+ * <p>
+ * Time is the replay's own time in milliseconds. Every client tick that is not paused advances it by 50 ms, and the
+ * game's tick rate is scaled to make playback faster or slower. Seeking forward skips ahead quickly; seeking backwards
+ * restores the nearest world snapshot taken earlier (see {@link SnapshotStore}) and skips ahead from there.
+ */
+public final class ReplaySession {
+    public static final double MIN_SPEED = 0.05;
+    public static final double MAX_SPEED = 16.0;
+    private static final double TICK_MS = 50.0;
+    /** How far back from a seek target sounds and particles are played again, so the moment arrived at sounds alive. */
+    private static final long QUIET_SKIP_MARGIN_MS = 250;
+
+    @Nullable
+    private static ReplaySession current;
+
+    private final Minecraft mc;
+    private final Path file;
+    private final RecordingReader reader;
+    private final RecordingMeta meta;
+    private final Connection connection;
+    private final EmbeddedChannel channel;
+    private final SnapshotStore snapshots = new SnapshotStore();
+    private final ReplayCamera camera;
+    private PacketStream.Reader packets;
+    @Nullable
+    private PacketRecord lookahead;
+    private long recordsRead;
+    private double timeMs;
+    private boolean paused;
+    private double speed = 1.0;
+    private boolean loaded;
+    private boolean placeCamera = true;
+    private boolean closing;
+    private boolean showChat = true;
+    private boolean fastForwarding;
+    private int deliveryDepth;
+    private long decodeErrors;
+    private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
+    /** Seek requested from the UI; applied at the next tick. */
+    private double pendingSeek = Double.NaN;
+
+    private ReplaySession(Minecraft mc, Path file, RecordingReader reader) throws IOException {
+        this.mc = mc;
+        this.file = file;
+        this.reader = reader;
+        this.meta = reader.meta();
+        this.packets = reader.openPackets();
+        this.camera = new ReplayCamera(this);
+        this.connection = new Connection(PacketFlow.CLIENTBOUND);
+        this.channel = new EmbeddedChannel(new ChannelInitializer<Channel>() {
+            @Override
+            protected void initChannel(Channel ch) {
+                Connection.configureInMemoryPipeline(ch.pipeline(), PacketFlow.CLIENTBOUND);
+                connection.configurePacketHandler(ch.pipeline());
+                // Everything the client tries to send goes nowhere: there is no server.
+                ch.pipeline().addBefore("packet_handler", "rewatch_sink", new ChannelOutboundHandlerAdapter() {
+                    @Override
+                    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+                        if (msg instanceof Packet<?> || msg instanceof io.netty.buffer.ByteBuf) {
+                            ReferenceCountUtil.release(msg);
+                            promise.setSuccess();
+                        } else {
+                            // Protocol changes travel down the pipeline as messages too; let them reach their handlers.
+                            ctx.write(msg, promise);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    @Nullable
+    public static ReplaySession current() {
+        return current;
+    }
+
+    public static boolean isActive() {
+        return current != null;
+    }
+
+    /** The profile the camera joins with: never one of the recorded players. */
+    private static GameProfile cameraProfile() {
+        return new GameProfile(UUID.nameUUIDFromBytes("rewatch:camera".getBytes()), "ReWatch");
+    }
+
+    /** Opens a recording and starts loading its world. Shows the loading screen; the world appears when it is ready. */
+    public static void open(Minecraft mc, Path file) throws IOException {
+        if (current != null) {
+            throw new IllegalStateException("A replay is already open");
+        }
+        RecordingReader reader = new RecordingReader(file);
+        ReplaySession session;
+        try {
+            session = new ReplaySession(mc, file, reader);
+        } catch (IOException | RuntimeException e) {
+            reader.close();
+            throw e;
+        }
+        current = session;
+        session.start();
+    }
+
+    private void start() {
+        PacketTap.ignore(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        mc.setScreen(new ReplayLoadingScreen(this));
+        CommonListenerCookie cookie = new CommonListenerCookie(cameraProfile(),
+                mc.getTelemetryManager().createWorldSessionManager(false, null, null),
+                ClientRegistryLayer.createRegistryAccess().compositeAccess(), FeatureFlags.DEFAULT_FLAGS, null, null,
+                null, Map.of(), null, false, Map.of(), ServerLinks.EMPTY, ConnectionType.NEOFORGE);
+        connection.setupInboundProtocol(ConfigurationProtocols.CLIENTBOUND,
+                new ClientConfigurationPacketListenerImpl(mc, connection, cookie));
+        connection.setupOutboundProtocol(ConfigurationProtocols.SERVERBOUND);
+        mc.pendingConnection = connection;
+        ReWatch.LOGGER.info("Opening replay {} ({} ms, {} packets)", file.getFileName(), meta.durationMs, meta.packetCount);
+    }
+
+    // ------------------------------------------------------------------ accessors
+
+    public Path file() {
+        return file;
+    }
+
+    public RecordingMeta meta() {
+        return meta;
+    }
+
+    public ReplayCamera camera() {
+        return camera;
+    }
+
+    public long durationMs() {
+        return Math.max(1, meta.durationMs);
+    }
+
+    /** Current replay time in milliseconds. */
+    public double timeMs() {
+        return Double.isNaN(pendingSeek) ? timeMs : pendingSeek;
+    }
+
+    public boolean isLoaded() {
+        return loaded;
+    }
+
+    public boolean isPaused() {
+        return paused;
+    }
+
+    public double speed() {
+        return speed;
+    }
+
+    public long decodeErrors() {
+        return decodeErrors;
+    }
+
+    public int snapshotCount() {
+        return snapshots.size();
+    }
+
+    public boolean showChat() {
+        return showChat;
+    }
+
+    public void setShowChat(boolean show) {
+        showChat = show;
+    }
+
+    public Connection connection() {
+        return connection;
+    }
+
+    /** True while the replay is skipping ahead (sounds and particles are suppressed). */
+    public boolean isFastForwarding() {
+        return fastForwarding;
+    }
+
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+        applyTickRate();
+    }
+
+    public void togglePaused() {
+        if (paused && timeMs >= durationMs() - 1 && Double.isNaN(pendingSeek)) {
+            // Play at the end starts over.
+            seek(0);
+        }
+        setPaused(!paused);
+    }
+
+    public void setSpeed(double speed) {
+        this.speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+        applyTickRate();
+    }
+
+    /** Jumps to a replay time (applied at the next tick). */
+    public void seek(double targetMs) {
+        pendingSeek = Math.max(0, Math.min(durationMs(), targetMs));
+    }
+
+    /** True when the game is showing a menu that should stop the replay clock. */
+    private boolean menuPauses() {
+        return mc.screen != null && mc.screen.isPauseScreen();
+    }
+
+    private void applyTickRate() {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        level.tickRateManager().setTickRate((float) (20.0 * speed));
+        level.tickRateManager().setFrozen(paused || menuPauses() || !loaded);
+    }
+
+    // ------------------------------------------------------------------ ticking
+
+    /** Start of every client tick. */
+    public void tick() {
+        if (closing) {
+            return;
+        }
+        channel.runPendingTasks();
+        channel.releaseOutbound();
+        if (!loaded) {
+            // Configuration and the opening world state: everything stamped at time zero.
+            scheduleUpTo(0, false);
+            if (mc.level != null && mc.player != null && !(mc.screen instanceof ReplayLoadingScreen)) {
+                mc.tell(this::finishLoading);
+            }
+            return;
+        }
+        applyTickRate();
+        if (!Double.isNaN(pendingSeek)) {
+            double target = pendingSeek;
+            pendingSeek = Double.NaN;
+            mc.tell(() -> doSeek(target));
+            return;
+        }
+        if (paused || menuPauses()) {
+            return;
+        }
+        if (timeMs >= durationMs()) {
+            setPaused(true);
+            return;
+        }
+        timeMs = Math.min(durationMs(), timeMs + TICK_MS);
+        double target = timeMs;
+        mc.tell(() -> deliverUpTo(target, false));
+        maybeSnapshot();
+    }
+
+    private void finishLoading() {
+        if (loaded || mc.level == null || mc.player == null) {
+            return;
+        }
+        loaded = true;
+        timeMs = 0;
+        camera.onWorldReady();
+        captureSnapshot(true);
+        lastSnapshotMs = 0;
+        applyTickRate();
+        ReWatch.LOGGER.info("Replay {} loaded", file.getFileName());
+    }
+
+    private void scheduleUpTo(double target, boolean fastForward) {
+        if (deliveryDepth > 0) {
+            return;
+        }
+        mc.tell(() -> deliverUpTo(target, fastForward));
+    }
+
+    /** Hands every recorded packet stamped at or before {@code target} to the client. */
+    private void deliverUpTo(double target, boolean fastForward) {
+        if (closing) {
+            return;
+        }
+        deliveryDepth++;
+        boolean wasFast = fastForwarding;
+        fastForwarding = fastForward;
+        try {
+            while (true) {
+                if (lookahead == null) {
+                    lookahead = packets.next();
+                    if (lookahead == null) {
+                        break;
+                    }
+                }
+                if (lookahead.timeMs() > target) {
+                    break;
+                }
+                PacketRecord record = lookahead;
+                lookahead = null;
+                recordsRead++;
+                boolean quiet = fastForward && record.timeMs() < target - QUIET_SKIP_MARGIN_MS;
+                deliver(record, quiet);
+                if (closing) {
+                    break;
+                }
+            }
+        } catch (IOException e) {
+            ReWatch.LOGGER.error("Reading replay {} failed", file.getFileName(), e);
+        } finally {
+            fastForwarding = wasFast;
+            deliveryDepth--;
+        }
+    }
+
+    private void deliver(PacketRecord record, boolean quiet) {
+        ProtocolInfo<?> protocol = connection.getInboundProtocol();
+        if (protocol == null) {
+            return;
+        }
+        boolean config = protocol.id() == ConnectionProtocol.CONFIGURATION;
+        if ((record.phase() == PacketRecord.PHASE_CONFIGURATION) != config) {
+            // The stream and the connection disagree about the phase (a damaged file): skip until they agree again.
+            decodeErrors++;
+            return;
+        }
+        Packet<?> packet;
+        ByteBuf buf = Unpooled.wrappedBuffer(record.data());
+        try {
+            packet = decode(protocol, buf);
+        } catch (Throwable t) {
+            if (decodeErrors++ < 20) {
+                ReWatch.LOGGER.warn("Skipping a packet that could not be read: {}", t.toString());
+            }
+            return;
+        } finally {
+            buf.release();
+        }
+        deliverPacket(packet, quiet);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Packet<?> decode(ProtocolInfo<?> protocol, ByteBuf buf) {
+        return (Packet<?>) ((StreamCodec) protocol.codec()).decode(buf);
+    }
+
+    /** Filters a packet and hands it to the connection as if it had just arrived from a server. */
+    void deliverPacket(Packet<?> raw, boolean quiet) {
+        Packet<?> packet = PacketFilter.filter(raw, quiet, placeCamera, showChat);
+        if (packet == null) {
+            return;
+        }
+        if (packet instanceof ClientboundPlayerPositionPacket) {
+            placeCamera = false;
+        }
+        if (packet instanceof ClientboundRespawnPacket) {
+            camera.onRespawn();
+        }
+        LocalPlayer player = mc.player;
+        Vec3 velocity = player == null ? null : player.getDeltaMovement();
+        try {
+            channel.writeInbound(packet);
+        } catch (Throwable t) {
+            if (decodeErrors++ < 20) {
+                ReWatch.LOGGER.warn("A replayed {} failed: {}", packet.getClass().getSimpleName(), t.toString());
+            }
+        }
+        // Explosions push "the player": the camera must not be blown away.
+        if (packet instanceof ClientboundExplodePacket && mc.player != null && velocity != null) {
+            mc.player.setDeltaMovement(velocity);
+        }
+        channel.releaseOutbound();
+    }
+
+    // ------------------------------------------------------------------ seeking and snapshots
+
+    private void doSeek(double target) {
+        if (closing || !loaded) {
+            return;
+        }
+        if (target >= timeMs) {
+            deliverUpTo(target, true);
+            timeMs = target;
+            return;
+        }
+        SnapshotStore.Snapshot snapshot = snapshots.latestAtOrBefore(target);
+        if (snapshot == null) {
+            ReWatch.LOGGER.warn("No snapshot before {} ms; cannot seek backwards", (long) target);
+            return;
+        }
+        restore(snapshot);
+        deliverUpTo(target, true);
+        timeMs = target;
+    }
+
+    private void restore(SnapshotStore.Snapshot snapshot) {
+        List<Packet<?>> content = snapshot.decode(connection.getInboundProtocol());
+        if (content == null) {
+            return;
+        }
+        clearWorld(content);
+        for (Packet<?> packet : content) {
+            if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundPlayerPositionPacket) {
+                continue;
+            }
+            deliverPacket(packet, true);
+        }
+        try {
+            packets.close();
+            packets = reader.openPackets();
+            lookahead = null;
+            recordsRead = 0;
+            while (recordsRead < snapshot.recordsRead()) {
+                if (packets.next() == null) {
+                    break;
+                }
+                recordsRead++;
+            }
+        } catch (IOException e) {
+            ReWatch.LOGGER.error("Could not reopen replay {}", file.getFileName(), e);
+        }
+        timeMs = snapshot.timeMs();
+        lastSnapshotMs = snapshot.timeMs();
+    }
+
+    /** Empties the world (keeping the camera) so a snapshot can be laid down on a clean slate. */
+    private void clearWorld(List<Packet<?>> snapshot) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        ClientboundLoginPacket login = null;
+        for (Packet<?> p : snapshot) {
+            if (p instanceof ClientboundLoginPacket l) {
+                login = l;
+                break;
+            }
+        }
+        if (login != null && !login.commonPlayerSpawnInfo().dimension().equals(level.dimension())) {
+            // A different dimension: a respawn there gives a brand new, empty level.
+            deliverPacket(new ClientboundRespawnPacket(login.commonPlayerSpawnInfo(), (byte) 0), true);
+            return;
+        }
+        IntArrayList ids = new IntArrayList();
+        for (Entity e : level.entitiesForRendering()) {
+            if (e != mc.player) {
+                ids.add(e.getId());
+            }
+        }
+        if (!ids.isEmpty()) {
+            deliverPacket(new ClientboundRemoveEntitiesPacket(ids), true);
+        }
+        var storage = level.getChunkSource().storage;
+        for (int i = 0; i < storage.chunks.length(); i++) {
+            LevelChunk chunk = storage.chunks.get(i);
+            if (chunk != null) {
+                deliverPacket(new ClientboundForgetLevelChunkPacket(chunk.getPos()), true);
+            }
+        }
+        if (mc.getConnection() != null) {
+            List<UUID> profiles = new ArrayList<>();
+            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
+                if (mc.player == null || !info.getProfile().getId().equals(mc.player.getUUID())) {
+                    profiles.add(info.getProfile().getId());
+                }
+            }
+            if (!profiles.isEmpty()) {
+                deliverPacket(new ClientboundPlayerInfoRemovePacket(profiles), true);
+            }
+        }
+        for (PlayerTeam team : new ArrayList<>(level.getScoreboard().getPlayerTeams())) {
+            deliverPacket(ClientboundSetPlayerTeamPacket.createRemovePacket(team), true);
+        }
+        if (level.isRaining()) {
+            deliverPacket(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0), true);
+        }
+    }
+
+    private void maybeSnapshot() {
+        int interval = ReWatchConfig.SNAPSHOT_INTERVAL_SECONDS.get();
+        if (interval <= 0 || fastForwarding) {
+            return;
+        }
+        if (timeMs - lastSnapshotMs >= interval * 1000.0 && snapshots.latestAtOrBefore(timeMs) != null
+                && timeMs - snapshots.latestAtOrBefore(timeMs).timeMs() >= interval * 1000.0) {
+            lastSnapshotMs = timeMs;
+            double at = timeMs;
+            // After this tick's packets are in.
+            mc.tell(() -> {
+                if (Math.abs(timeMs - at) < 1) {
+                    captureSnapshot(false);
+                }
+            });
+        }
+    }
+
+    private void captureSnapshot(boolean permanent) {
+        ProtocolInfo<?> protocol = connection.getInboundProtocol();
+        if (mc.level == null || protocol == null || protocol.id() != ConnectionProtocol.PLAY) {
+            return;
+        }
+        try {
+            List<Packet<?>> content = WorldSnapshot.capture(mc);
+            long read = recordsRead;
+            double at = timeMs;
+            // Encoding and compressing happen in the background; chunk data is already copied into the packets.
+            CompletableFuture.runAsync(() -> snapshots.add(SnapshotStore.encode(protocol, content, at, read, permanent)));
+        } catch (Throwable t) {
+            ReWatch.LOGGER.warn("Could not take a replay snapshot", t);
+        }
+    }
+
+    // ------------------------------------------------------------------ closing
+
+    /** Leaves the replay and returns to the given screen. */
+    public void close(@Nullable net.minecraft.client.gui.screens.Screen next) {
+        if (closing) {
+            return;
+        }
+        closing = true;
+        try {
+            if (mc.level != null) {
+                mc.level.disconnect();
+            } else {
+                connection.disconnect(Component.translatable("rewatch.replay.closed"));
+            }
+            mc.disconnect();
+        } finally {
+            cleanup();
+        }
+        mc.setScreen(next);
+    }
+
+    /** After the game disconnected from the replay by any route. */
+    public void cleanup() {
+        closing = true;
+        if (current == this) {
+            current = null;
+        }
+        PacketTap.ignore(null);
+        camera.reset();
+        try {
+            packets.close();
+            reader.close();
+        } catch (IOException ignored) {
+        }
+        channel.close();
+        snapshots.clear();
+    }
+
+    /** Where an entity is right now, eye-level excluded; for look-at and follow shots. */
+    @Nullable
+    public double[] locate(UUID id, float partialTick) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return null;
+        }
+        Entity e = level.getEntities().get(id);
+        if (e == null) {
+            return null;
+        }
+        Vec3 p = e.getPosition(partialTick);
+        return new double[] {p.x, p.y + e.getBbHeight() * 0.5, p.z};
+    }
+
+    public static String formatTime(double ms) {
+        long total = (long) Math.max(0, ms);
+        long minutes = total / 60000;
+        long seconds = (total / 1000) % 60;
+        long millis = total % 1000;
+        return String.format("%02d:%02d.%03d", minutes, seconds, millis);
+    }
+}

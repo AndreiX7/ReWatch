@@ -1,0 +1,413 @@
+package com.wendify.rewatch.client;
+
+import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.ReWatchConfig;
+import com.wendify.rewatch.client.editor.EditorScreen;
+import com.wendify.rewatch.client.editor.EditorState;
+import com.wendify.rewatch.client.editor.PathRenderer;
+import com.wendify.rewatch.client.editor.ReplayHud;
+import com.wendify.rewatch.client.ui.ReplayBrowserScreen;
+import com.wendify.rewatch.record.Recorder;
+import com.wendify.rewatch.render.ExportJob;
+import com.wendify.rewatch.replay.ReplayCamera;
+import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.timeline.CameraPose;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.layouts.LayoutElement;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.EntityHitResult;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+
+/** Game-bus event handlers: recording keys, replay keys, menus, the camera's roll and zoom, and frame hooks. */
+public final class ClientEvents {
+    /** Set when a replay ends through the pause menu, so the multiplayer screen it opens becomes the replay list. */
+    private static boolean replayEnded;
+
+    private ClientEvents() {
+    }
+
+    public static void registerLayers(RegisterGuiLayersEvent event) {
+        event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(ReWatch.MOD_ID, "recording"), RecordingHud::render);
+        event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(ReWatch.MOD_ID, "replay"), ReplayHud::render);
+    }
+
+    // ------------------------------------------------------------------ ticking and keys
+
+    @SubscribeEvent
+    public static void onTickPre(ClientTickEvent.Pre event) {
+        ReplaySession session = ReplaySession.current();
+        if (session != null && !ExportJob.isRunning()) {
+            session.tick();
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTickPost(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        Recorder recorder = Recorder.active();
+        if (recorder != null) {
+            recorder.tick();
+        }
+        ReplaySession session = ReplaySession.current();
+        if (session == null) {
+            handleRecordingKeys(mc);
+            return;
+        }
+        // Recording keys are not for replays.
+        while (Keybinds.TOGGLE_RECORDING.consumeClick()) {
+        }
+        while (Keybinds.ADD_MARKER.consumeClick()) {
+        }
+        if (!session.isLoaded() || ExportJob.isRunning()) {
+            return;
+        }
+        session.camera().tick();
+        EditorState editor = EditorState.get();
+        editor.tick();
+        handleReplayKeys(mc, session, editor);
+    }
+
+    private static void handleRecordingKeys(Minecraft mc) {
+        while (Keybinds.TOGGLE_RECORDING.consumeClick()) {
+            if (Recorder.isRecording()) {
+                Recorder.stopActive(true);
+            } else {
+                Recorder.start(mc);
+            }
+        }
+        while (Keybinds.ADD_MARKER.consumeClick()) {
+            Recorder r = Recorder.active();
+            if (r != null && Recorder.isRecording()) {
+                r.addMarker("Marker " + (r.markerCount() + 1));
+                mc.gui.setOverlayMessage(Component.translatable("rewatch.marker.added", r.markerCount()), false);
+            }
+        }
+    }
+
+    private static void handleReplayKeys(Minecraft mc, ReplaySession session, EditorState editor) {
+        ReplayCamera camera = session.camera();
+        while (Keybinds.PLAY_PAUSE.consumeClick()) {
+            if (editor.isPreviewing()) {
+                editor.stopPreview();
+            } else {
+                session.togglePaused();
+            }
+        }
+        while (Keybinds.EDIT_MODE.consumeClick()) {
+            if (mc.screen == null) {
+                mc.setScreen(new EditorScreen());
+            }
+        }
+        while (Keybinds.ADD_KEYFRAME.consumeClick()) {
+            editor.addKeyframeHere();
+            mc.gui.setOverlayMessage(Component.translatable("rewatch.keyframe.added",
+                    ReplaySession.formatTime(session.timeMs())), false);
+        }
+        while (Keybinds.PREVIEW_PATH.consumeClick()) {
+            if (editor.isPreviewing()) {
+                editor.stopPreview();
+            } else if (editor.timeline().keyframes().isEmpty()) {
+                mc.gui.setOverlayMessage(Component.translatable("rewatch.preview.no_keyframes"), false);
+            } else {
+                editor.startPreview();
+            }
+        }
+        while (Keybinds.STEP_BACK.consumeClick()) {
+            stepBy(session, -1);
+        }
+        while (Keybinds.STEP_FORWARD.consumeClick()) {
+            stepBy(session, 1);
+        }
+        while (Keybinds.FASTER.consumeClick()) {
+            session.setSpeed(nextSpeed(session.speed(), true));
+            mc.gui.setOverlayMessage(Component.translatable("rewatch.speed", formatSpeed(session.speed())), false);
+        }
+        while (Keybinds.SLOWER.consumeClick()) {
+            session.setSpeed(nextSpeed(session.speed(), false));
+            mc.gui.setOverlayMessage(Component.translatable("rewatch.speed", formatSpeed(session.speed())), false);
+        }
+        while (Keybinds.RESET_VIEW.consumeClick()) {
+            camera.resetRollAndFov();
+        }
+        while (Keybinds.SET_IN.consumeClick()) {
+            editor.setIn(Math.round(session.timeMs()));
+            mc.gui.setOverlayMessage(Component.translatable("rewatch.range.in", ReplaySession.formatTime(session.timeMs())), false);
+        }
+        while (Keybinds.SET_OUT.consumeClick()) {
+            editor.setOut(Math.round(session.timeMs()));
+            mc.gui.setOverlayMessage(Component.translatable("rewatch.range.out", ReplaySession.formatTime(session.timeMs())), false);
+        }
+        while (Keybinds.REPLAY_MARKER.consumeClick()) {
+            editor.addMarker("Marker " + (editor.timeline().markers().size() + 1));
+        }
+        while (Keybinds.SPECTATE.consumeClick()) {
+            if (camera.spectating() != null) {
+                camera.spectate(null);
+            } else if (mc.hitResult instanceof EntityHitResult hit) {
+                camera.spectate(hit.getEntity());
+            } else {
+                Entity target = lookedAtEntity(mc);
+                if (target != null) {
+                    camera.spectate(target);
+                }
+            }
+        }
+        while (Keybinds.EXPORT.consumeClick()) {
+            if (mc.screen == null) {
+                mc.setScreen(new com.wendify.rewatch.client.editor.ExportScreen(null));
+            }
+        }
+        if (camera.spectating() != null && mc.options.keyShift.isDown()) {
+            camera.spectate(null);
+        }
+        // Held keys: roll and zoom change smoothly.
+        if (mc.screen == null && !editor.isPreviewing()) {
+            if (Keybinds.ROLL_LEFT.isDown()) {
+                camera.addRoll(-2.5F);
+            }
+            if (Keybinds.ROLL_RIGHT.isDown()) {
+                camera.addRoll(2.5F);
+            }
+            if (Keybinds.FOV_IN.isDown()) {
+                camera.addFov(-1.5F);
+            }
+            if (Keybinds.FOV_OUT.isDown()) {
+                camera.addFov(1.5F);
+            }
+        }
+    }
+
+    /** One tick when paused, otherwise five seconds (Shift: one second). */
+    private static void stepBy(ReplaySession session, int direction) {
+        double step = session.isPaused() ? 50 : (Screen.hasShiftDown() ? 1000 : 5000);
+        session.seek(session.timeMs() + direction * step);
+    }
+
+    private static final double[] SPEEDS = {0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8, 16};
+
+    public static double nextSpeed(double current, boolean faster) {
+        if (faster) {
+            for (double s : SPEEDS) {
+                if (s > current + 1e-6) {
+                    return s;
+                }
+            }
+            return SPEEDS[SPEEDS.length - 1];
+        }
+        for (int i = SPEEDS.length - 1; i >= 0; i--) {
+            if (SPEEDS[i] < current - 1e-6) {
+                return SPEEDS[i];
+            }
+        }
+        return SPEEDS[0];
+    }
+
+    public static String formatSpeed(double s) {
+        return (s == Math.floor(s) ? String.valueOf((int) s) : String.valueOf(s)) + "×";
+    }
+
+    /** The entity in the middle of the view up to 64 blocks away (spectators' own picking stops much sooner). */
+    private static Entity lookedAtEntity(Minecraft mc) {
+        Entity camera = mc.getCameraEntity();
+        if (camera == null || mc.level == null) {
+            return null;
+        }
+        var eye = camera.getEyePosition();
+        var look = camera.getViewVector(1.0F);
+        var end = eye.add(look.scale(64));
+        var box = camera.getBoundingBox().expandTowards(look.scale(64)).inflate(1.0);
+        var hit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(camera, eye, end, box,
+                e -> !e.isSpectator() && e != mc.player, 64 * 64);
+        return hit == null ? null : hit.getEntity();
+    }
+
+    // ------------------------------------------------------------------ connection events
+
+    @SubscribeEvent
+    public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (ReplaySession.isActive()) {
+            return;
+        }
+        boolean auto = mc.hasSingleplayerServer() ? ReWatchConfig.AUTO_RECORD_SINGLEPLAYER.get()
+                : ReWatchConfig.AUTO_RECORD_MULTIPLAYER.get();
+        if (auto) {
+            // A moment later, once the login packet has been handled and the player exists.
+            mc.tell(() -> Recorder.start(mc));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        ReplaySession session = ReplaySession.current();
+        if (session != null && event.getConnection() == session.connection()) {
+            ExportJob.cancelRunning();
+            EditorState.closed();
+            session.cleanup();
+            replayEnded = true;
+            return;
+        }
+        Recorder.stopActive(true);
+    }
+
+    // ------------------------------------------------------------------ menus
+
+    /** Flying from the editor lasts while the right button is held; releasing it brings the editor back. */
+    @SubscribeEvent
+    public static void onMouseButton(InputEvent.MouseButton.Post event) {
+        if (EditorScreen.flyingFromEditor && event.getButton() == 1 && event.getAction() == 0) {
+            EditorScreen.flyingFromEditor = false;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen == null && ReplaySession.isActive()) {
+                mc.setScreen(new EditorScreen());
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onScreenOpening(ScreenEvent.Opening event) {
+        // P is also vanilla's social screen, which means nothing in a replay; there it plays and pauses.
+        if (ReplaySession.isActive() && event.getNewScreen() instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
+            event.setCanceled(true);
+            return;
+        }
+        if (!(event.getNewScreen() instanceof EditorScreen) && event.getNewScreen() != null) {
+            EditorScreen.flyingFromEditor = false;
+        }
+        if (replayEnded && event.getNewScreen() instanceof JoinMultiplayerScreen) {
+            replayEnded = false;
+            event.setNewScreen(new ReplayBrowserScreen(new TitleScreen()));
+        } else if (event.getNewScreen() instanceof TitleScreen) {
+            replayEnded = false;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onScreenInit(ScreenEvent.Init.Post event) {
+        Screen screen = event.getScreen();
+        Minecraft mc = Minecraft.getInstance();
+        if (screen instanceof TitleScreen) {
+            int x = screen.width / 2 + 104;
+            int y = screen.height / 4 + 48;
+            for (var child : event.getListenersList()) {
+                if (child instanceof LayoutElement el && el.getX() == x && el.getY() == y) {
+                    y += 24;
+                }
+            }
+            Button button = Button.builder(Component.literal("▶"), b -> mc.setScreen(new ReplayBrowserScreen(screen)))
+                    .bounds(x, y, 20, 20).tooltip(Tooltip.create(Component.translatable("rewatch.browser.title"))).build();
+            event.addListener(button);
+        } else if (screen instanceof PauseScreen pause && pause.showsPauseMenu()) {
+            if (ReplaySession.isActive()) {
+                for (var child : event.getListenersList()) {
+                    if (child instanceof AbstractWidget w && w.getMessage().getContents() instanceof TranslatableContents t
+                            && t.getKey().equals("menu.disconnect")) {
+                        w.setMessage(Component.translatable("rewatch.replay.exit"));
+                    }
+                }
+            } else if (mc.level != null) {
+                boolean recording = Recorder.isRecording();
+                Component label = recording
+                        ? Component.translatable("rewatch.pause.stop_recording", ReplaySession.formatTime(Recorder.active().timeMs()).replaceAll("\\.\\d+$", ""))
+                        : Component.translatable("rewatch.pause.start_recording");
+                event.addListener(Button.builder(label, b -> {
+                    if (Recorder.isRecording()) {
+                        Recorder.stopActive(true);
+                    } else {
+                        Recorder.start(mc);
+                    }
+                    mc.setScreen(null);
+                }).bounds(4, 4, 130, 20).build());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ rendering hooks
+
+    @SubscribeEvent
+    public static void onComputeAngles(ViewportEvent.ComputeCameraAngles event) {
+        ReplaySession session = ReplaySession.current();
+        if (session != null) {
+            float roll = session.camera().roll();
+            if (roll != 0) {
+                event.setRoll(roll);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        ReplaySession session = ReplaySession.current();
+        if (session != null && event.usedConfiguredFov()) {
+            float fov = session.camera().fovOrNaN();
+            if (!Float.isNaN(fov)) {
+                event.setFOV(fov);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onFrameStart(RenderFrameEvent.Pre event) {
+        ReplaySession session = ReplaySession.current();
+        if (session == null || !session.isLoaded()) {
+            return;
+        }
+        if (ExportJob.isRunning()) {
+            ExportJob.onFrameStart();
+            return;
+        }
+        EditorState editor = EditorState.get();
+        if (editor.isPreviewing()) {
+            float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+            double renderTime = session.timeMs() - 50 + partial * 50;
+            CameraPose pose = editor.poseAt(renderTime, partial);
+            session.camera().force(pose);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onFrameEnd(RenderFrameEvent.Post event) {
+        if (ExportJob.isRunning()) {
+            ExportJob.onFrameEnd();
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRenderGuiPre(RenderGuiEvent.Pre event) {
+        Recorder r = Recorder.active();
+        if (r != null) {
+            r.maybeCaptureThumbnail();
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS && ReplaySession.isActive()
+                && !ExportJob.isRunning()) {
+            PathRenderer.render(event);
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final ResourceLocation HOTBAR = VanillaGuiLayers.HOTBAR;
+}
