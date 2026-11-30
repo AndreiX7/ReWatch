@@ -362,21 +362,28 @@ public final class ExportJob {
             return;
         }
         if (stitcher != null) {
-            // One of the six views; the horizon stays level, so the path's pitch, roll and zoom are not used.
             renderedFace = phase == Phase.RENDERING ? subIndex % faces : 0;
-            float rad = pose.yaw() * net.minecraft.util.Mth.DEG_TO_RAD;
-            frontLook = new Vector3f(-net.minecraft.util.Mth.sin(rad), 0, net.minecraft.util.Mth.cos(rad));
-            pose = new CameraPose(pose.x(), pose.y(), pose.z(), pose.yaw() + CubeStitcher.YAW[renderedFace],
-                    CubeStitcher.PITCH[renderedFace], 0, 90);
+            pose = cubeView(pose, renderedFace);
         }
         session.camera().force(pose);
+    }
+
+    /**
+     * One of the six views of a 360° frame: the keyframed orientation (heading, tilt and roll) turned a quarter turn
+     * one way or another. Minecraft orients its camera as yaw, then pitch, then roll (see {@code Camera.setRotation});
+     * the combined rotation is split back into those three. Zoom does not apply: each view is exactly 90°.
+     */
+    private CameraPose cubeView(CameraPose pose, int face) {
+        frontLook = CubeStitcher.orientation(pose.yaw(), pose.pitch(), pose.roll()).transform(new Vector3f(0, 0, -1));
+        float[] a = CubeStitcher.viewAngles(pose.yaw(), pose.pitch(), pose.roll(), face);
+        return new CameraPose(pose.x(), pose.y(), pose.z(), a[0], a[1], a[2], 90);
     }
 
     /** Where the camera is now, for a 360° video without a camera path. */
     private CameraPose currentPose() {
         net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
         var p = camera.getPosition();
-        return new CameraPose(p.x, p.y, p.z, camera.getYRot(), 0, 0, 90);
+        return new CameraPose(p.x, p.y, p.z, camera.getYRot(), camera.getXRot(), session.camera().roll(), 90);
     }
 
     private boolean worldSettled() {

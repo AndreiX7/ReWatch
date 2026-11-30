@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 class SphericalTest {
@@ -58,6 +61,40 @@ class SphericalTest {
         int mid = h / 2;
         assertTrue(out[(mid * w + w / 2 - 20) * 4] < out[(mid * w + w / 2 + 20) * 4], "columns run left to right");
         assertTrue(out[((mid - 20) * w + w / 2) * 4 + 1] < out[((mid + 20) * w + w / 2) * 4 + 1], "rows run bottom to top");
+    }
+
+    private static void assertNear(Vector3f want, Vector3f got, String what) {
+        assertTrue(want.distance(got) < 1e-3, what + ": expected " + want + " but was " + got);
+    }
+
+    @Test
+    void viewsFollowTiltAndRoll() {
+        // Each view, rebuilt from its three angles, must look where the tilted, rolled camera turned a quarter turn
+        // looks, with the same "up": then the six views tile the sphere around the keyframed orientation.
+        Random random = new Random(7);
+        for (int i = 0; i < 200; i++) {
+            float yaw = random.nextFloat() * 360 - 180, pitch = random.nextFloat() * 170 - 85, roll = random.nextFloat() * 360 - 180;
+            if (i == 0) {
+                yaw = 30;
+                pitch = 0;
+                roll = 0;
+            }
+            Quaternionf camera = CubeStitcher.orientation(yaw, pitch, roll);
+            for (int f = 0; f < CubeStitcher.FACES; f++) {
+                Quaternionf expected = new Quaternionf(camera).mul(new Quaternionf().rotationYXZ(
+                        (float) Math.toRadians(-CubeStitcher.YAW[f]), (float) Math.toRadians(-CubeStitcher.PITCH[f]), 0));
+                float[] a = CubeStitcher.viewAngles(yaw, pitch, roll, f);
+                Quaternionf rebuilt = CubeStitcher.orientation(a[0], a[1], a[2]);
+                assertNear(expected.transform(new Vector3f(0, 0, -1)), rebuilt.transform(new Vector3f(0, 0, -1)), "forward, view " + f);
+                assertNear(expected.transform(new Vector3f(0, 1, 0)), rebuilt.transform(new Vector3f(0, 1, 0)), "up, view " + f);
+                assertTrue(a[1] >= -90.001 && a[1] <= 90.001, "pitch in range");
+            }
+        }
+        // A level camera: the right view is the heading turned 90° clockwise, level, with no roll.
+        float[] right = CubeStitcher.viewAngles(30, 0, 0, 1);
+        assertEquals(120, right[0], 1e-3);
+        assertEquals(0, right[1], 1e-3);
+        assertEquals(0, right[2], 1e-3);
     }
 
     private static byte[] box(String type, byte[]... children) {

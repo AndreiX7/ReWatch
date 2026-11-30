@@ -36,7 +36,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Presets from 720p to 4K, plus vertical and square. Any size and frame rate.
 - GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
 - **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
-- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around.
+- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll.
 - While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
 
 ## Installing

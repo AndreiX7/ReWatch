@@ -1,18 +1,61 @@
 package com.wendify.rewatch.render;
 
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
 /**
  * Turns six square 90° views (a cube around the camera) into one equirectangular 360° image.
  *
- * <p>Views, in render order: front, right, back, left, up, down. Front is the camera's heading; right is the heading
- * turned 90° clockwise seen from above (Minecraft's yaw grows that way). Each pixel of the output looks up one pixel of
+ * <p>Views, in render order: front, right, back, left, up, down, all relative to the camera: front is where it looks,
+ * right is a quarter turn to its right, up is towards the top of its view (so a tilted or rolled camera tilts or rolls
+ * the whole sphere). Each pixel of the output looks up one pixel of
  * one view; the lookup table is worked out once per export. All images are RGBA with the bottom row first, as OpenGL
  * reads them back.
  */
 public final class CubeStitcher {
     public static final int FACES = 6;
-    /** Yaw added to the heading, and the pitch, of each view (Minecraft pitch: negative looks up). */
+    /** Each view's turn from the camera: yaw to the right, then pitch (Minecraft pitch: negative looks up). */
     public static final float[] YAW = {0, 90, 180, -90, 0, 0};
     public static final float[] PITCH = {0, 0, 0, 0, -90, 90};
+
+    private static final float RAD = (float) (Math.PI / 180);
+
+    /** A camera's orientation as Minecraft builds it: yaw, then pitch, then roll (see {@code Camera.setRotation}). */
+    public static Quaternionf orientation(float yaw, float pitch, float roll) {
+        return new Quaternionf().rotationYXZ((float) Math.PI - yaw * RAD, -pitch * RAD, -roll * RAD);
+    }
+
+    /**
+     * Yaw, pitch and roll for one view of a camera with the given orientation: the orientation turned that view's
+     * quarter turn, split back into Minecraft's three angles.
+     */
+    public static float[] viewAngles(float yaw, float pitch, float roll, int face) {
+        Quaternionf view = orientation(yaw, pitch, roll)
+                .mul(new Quaternionf().rotationYXZ(-YAW[face] * RAD, -PITCH[face] * RAD, 0));
+        // The view is Ry(a) Rx(b) Rz(c); forward (0,0,-1) ignores c, so a and b come from where it looks, then c from
+        // where its top points. Straight up or down, a is free: it is chosen so that c is 0 (no gimbal-lock flips).
+        Vector3f f = view.transform(new Vector3f(0, 0, -1));
+        Vector3f u = view.transform(new Vector3f(0, 1, 0));
+        double b = Math.asin(Math.max(-1, Math.min(1, f.y)));
+        double a;
+        if (Math.cos(b) > 1e-4) {
+            a = Math.atan2(-f.x, -f.z);
+        } else if (f.y > 0) {
+            a = Math.atan2(u.x, u.z);
+        } else {
+            a = Math.atan2(-u.x, -u.z);
+        }
+        Quaternionf level = new Quaternionf().rotationYXZ((float) a, (float) b, 0);
+        Vector3f r0 = level.transform(new Vector3f(1, 0, 0));
+        Vector3f u0 = level.transform(new Vector3f(0, 1, 0));
+        double c = Math.atan2(-u.dot(r0), u.dot(u0));
+        return new float[] {wrap((float) ((Math.PI - a) / RAD)), (float) (-b / RAD), wrap((float) (-c / RAD))};
+    }
+
+    private static float wrap(float degrees) {
+        float d = degrees % 360;
+        return d >= 180 ? d - 360 : d < -180 ? d + 360 : d;
+    }
 
     private final int width, height, face;
     private final int[] map;
