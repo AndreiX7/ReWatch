@@ -121,7 +121,7 @@ public final class EditorScreen extends Screen {
 
         buildTopBar();
         buildTransport();
-        TIMELINE.setBounds(4, height - TimelineWidget.HEIGHT - 4, width - 8);
+        TIMELINE.setBounds(4, height - TimelineWidget.HEIGHT - 4, contentRight() - 4);
         if (sel != null) {
             buildKeyframeInspector(sel);
         } else if (speedSel != null) {
@@ -218,11 +218,15 @@ public final class EditorScreen extends Screen {
 
     private void buildTransport() {
         int y = bottomTop() + 2;
-        boolean compact = width < 560;
+        int right = contentRight();
+        boolean compact = right < 560;
+        boolean narrow = right < 400;
         int bw = compact ? 18 : 20;
         int x = 4;
-        literal("⏮", x, y, bw, b -> jumpKeyframe(-1), "rewatch.editor.prev_keyframe");
-        x += bw + 2;
+        if (!narrow) {
+            literal("⏮", x, y, bw, b -> jumpKeyframe(-1), "rewatch.editor.prev_keyframe");
+            x += bw + 2;
+        }
         literal("◀", x, y, bw, b -> step(-1), "rewatch.editor.step_back");
         x += bw + 2;
         literal(session.isPaused() && !editor.isPreviewing() ? "▶" : "⏸", x, y, bw + 6, b -> {
@@ -236,8 +240,10 @@ public final class EditorScreen extends Screen {
         x += bw + 8;
         literal("▶", x, y, bw, b -> step(1), "rewatch.editor.step_forward");
         x += bw + 2;
-        literal("⏭", x, y, bw, b -> jumpKeyframe(1), "rewatch.editor.next_keyframe");
-        x += bw + 2;
+        if (!narrow) {
+            literal("⏭", x, y, bw, b -> jumpKeyframe(1), "rewatch.editor.next_keyframe");
+            x += bw + 2;
+        }
         literal(formatSpeed(session.speed()), x, y, 32, b -> {
             session.setSpeed(nextSpeed(session.speed(), !hasShiftDown()));
             rebuild();
@@ -245,35 +251,43 @@ public final class EditorScreen extends Screen {
         x += 34;
         readoutLeft = x + 4;
 
-        int rx = width - 4;
+        // Right group, most useful first; whatever does not fit is left out (each has a key: V, K, I, O).
+        int rx = right;
+        int minReadout = font.width("00:00.000") + 8;
         int pw = compact ? 50 : 70;
-        rx -= pw;
-        button(editor.isPreviewing() ? "rewatch.editor.stop_preview" : "rewatch.editor.preview", rx, y, pw, b -> {
-            if (editor.isPreviewing()) {
-                editor.stopPreview();
-            } else if (editor.timeline().keyframes().isEmpty()) {
-                flash(Component.translatable("rewatch.preview.no_keyframes"));
-            } else {
-                editor.startPreview();
-            }
-            rebuild();
-        }, "rewatch.editor.preview.tip");
+        if (rx - pw - x >= minReadout) {
+            rx -= pw;
+            button(editor.isPreviewing() ? "rewatch.editor.stop_preview" : "rewatch.editor.preview", rx, y, pw, b -> {
+                if (editor.isPreviewing()) {
+                    editor.stopPreview();
+                } else if (editor.timeline().keyframes().isEmpty()) {
+                    flash(Component.translatable("rewatch.preview.no_keyframes"));
+                } else {
+                    editor.startPreview();
+                }
+                rebuild();
+            }, "rewatch.editor.preview.tip");
+        }
         int kw = compact ? 46 : 80;
-        rx -= kw + 2;
-        button(compact ? "rewatch.editor.add_keyframe.short" : "rewatch.editor.add_keyframe", rx, y, kw, b -> {
-            editor.addKeyframeHere();
-            rebuild();
-        }, "rewatch.editor.add_keyframe.tip");
-        rx -= 18;
-        literal("]", rx, y, 16, b -> {
-            editor.setOut(Math.round(session.timeMs()));
-            rebuild();
-        }, "rewatch.editor.set_out");
-        rx -= 18;
-        literal("[", rx, y, 16, b -> {
-            editor.setIn(Math.round(session.timeMs()));
-            rebuild();
-        }, "rewatch.editor.set_in");
+        if (rx - kw - 2 - x >= minReadout) {
+            rx -= kw + 2;
+            button(compact ? "rewatch.editor.add_keyframe.short" : "rewatch.editor.add_keyframe", rx, y, kw, b -> {
+                editor.addKeyframeHere();
+                rebuild();
+            }, "rewatch.editor.add_keyframe.tip");
+        }
+        if (rx - 36 - x >= minReadout) {
+            rx -= 18;
+            literal("]", rx, y, 16, b -> {
+                editor.setOut(Math.round(session.timeMs()));
+                rebuild();
+            }, "rewatch.editor.set_out");
+            rx -= 18;
+            literal("[", rx, y, 16, b -> {
+                editor.setIn(Math.round(session.timeMs()));
+                rebuild();
+            }, "rewatch.editor.set_in");
+        }
         readoutRight = rx - 4;
     }
 
@@ -281,6 +295,11 @@ public final class EditorScreen extends Screen {
 
     private int inspectorX() {
         return width - INSPECTOR_W - 4;
+    }
+
+    /** The right edge of the transport row and the timeline: the inspector, when shown, takes the full height. */
+    private int contentRight() {
+        return inspectorVisible() ? inspectorX() - 4 : width - 4;
     }
 
     private static final int ROW = 16;
@@ -614,11 +633,11 @@ public final class EditorScreen extends Screen {
         g.fill(0, 0, width, TOP_H, Theme.PANEL);
         g.fill(0, TOP_H - 1, width, TOP_H, Theme.PANEL_BORDER);
         int bt = bottomTop();
-        g.fill(0, bt, width, height, Theme.withAlpha(0x0E1117, 0xD8));
-        g.fill(0, bt, width, bt + 1, Theme.PANEL_BORDER);
+        g.fill(0, bt, contentRight() + 4, height, Theme.withAlpha(0x0E1117, 0xD8));
+        g.fill(0, bt, contentRight() + 4, bt + 1, Theme.PANEL_BORDER);
         if (inspectorVisible()) {
             int ix = inspectorX();
-            Theme.panel(g, ix, TOP_H + 4, INSPECTOR_W, bt - TOP_H - 8);
+            Theme.panel(g, ix, TOP_H + 4, INSPECTOR_W, height - TOP_H - 8);
             Keyframe k = editor.selected();
             Component title = k != null
                     ? Component.translatable("rewatch.inspector.keyframe", ReplaySession.formatTime(k.timeMs))

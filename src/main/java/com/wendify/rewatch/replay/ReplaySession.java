@@ -105,6 +105,7 @@ public final class ReplaySession {
     private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
     /** Seek requested from the UI; applied at the next tick. */
     private double pendingSeek = Double.NaN;
+    private int seekTasks;
 
     private ReplaySession(Minecraft mc, Path file, RecordingReader reader) throws IOException {
         this.mc = mc;
@@ -260,6 +261,11 @@ public final class ReplaySession {
         applyTickRate();
     }
 
+    /** True from a seek request until the world has caught up with it. */
+    public boolean isSeeking() {
+        return !Double.isNaN(pendingSeek) || fastForwarding || seekTasks > 0;
+    }
+
     /** Jumps to a replay time (applied at the next tick). */
     public void seek(double targetMs) {
         pendingSeek = Math.max(0, Math.min(durationMs(), targetMs));
@@ -300,7 +306,14 @@ public final class ReplaySession {
         if (!Double.isNaN(pendingSeek)) {
             double target = pendingSeek;
             pendingSeek = Double.NaN;
-            mc.tell(() -> doSeek(target));
+            seekTasks++;
+            mc.tell(() -> {
+                try {
+                    doSeek(target);
+                } finally {
+                    seekTasks--;
+                }
+            });
             return;
         }
         if (paused || menuPauses()) {
@@ -312,8 +325,13 @@ public final class ReplaySession {
         }
         timeMs = Math.min(durationMs(), timeMs + TICK_MS);
         double target = timeMs;
-        mc.tell(() -> deliverUpTo(target, false));
-        maybeSnapshot();
+        if (com.wendify.rewatch.render.ExportJob.isRunning()) {
+            // Exporting: the world must be up to date before this frame renders, so no waiting for the next frame.
+            deliverUpTo(target, false);
+        } else {
+            mc.tell(() -> deliverUpTo(target, false));
+            maybeSnapshot();
+        }
     }
 
     private void finishLoading() {

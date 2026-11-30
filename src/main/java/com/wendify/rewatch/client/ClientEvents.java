@@ -56,7 +56,8 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void onTickPre(ClientTickEvent.Pre event) {
         ReplaySession session = ReplaySession.current();
-        if (session != null && !ExportJob.isRunning()) {
+        if (session != null) {
+            // While exporting, the export decides how many ticks run per frame; the session still does the ticking.
             session.tick();
         }
     }
@@ -284,8 +285,31 @@ public final class ClientEvents {
         }
     }
 
+    /** Esc stops an export. */
+    @SubscribeEvent
+    public static void onKey(InputEvent.Key event) {
+        if (ExportJob.isRunning() && event.getKey() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE
+                && event.getAction() == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+            ExportJob.cancelRunning();
+        }
+    }
+
+    /** No crosshair in exported videos, even when they keep the HUD. */
+    @SubscribeEvent
+    public static void onGuiLayer(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) {
+        if (ExportJob.isRunning() && (event.getName().equals(VanillaGuiLayers.CROSSHAIR)
+                || event.getName().equals(VanillaGuiLayers.HOTBAR) || event.getName().equals(VanillaGuiLayers.SPECTATOR_TOOLTIP))) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent
     public static void onScreenOpening(ScreenEvent.Opening event) {
+        // Nothing opens over an export (losing focus would otherwise open the pause menu); Esc cancels it instead.
+        if (ExportJob.isRunning() && event.getNewScreen() != null) {
+            event.setCanceled(true);
+            return;
+        }
         // P is also vanilla's social screen, which means nothing in a replay; there it plays and pauses.
         if (ReplaySession.isActive() && event.getNewScreen() instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
             event.setCanceled(true);
