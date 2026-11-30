@@ -181,20 +181,33 @@ public final class ClientEvents {
         if (camera.spectating() != null && mc.options.keyShift.isDown()) {
             camera.spectate(null);
         }
-        // Held keys: roll and zoom change smoothly.
-        if (mc.screen == null && !editor.isPreviewing()) {
-            if (Keybinds.ROLL_LEFT.isDown()) {
-                camera.addRoll(-2.5F);
-            }
-            if (Keybinds.ROLL_RIGHT.isDown()) {
-                camera.addRoll(2.5F);
-            }
-            if (Keybinds.FOV_IN.isDown()) {
-                camera.addFov(-1.5F);
-            }
-            if (Keybinds.FOV_OUT.isDown()) {
-                camera.addFov(1.5F);
-            }
+    }
+
+    /** Degrees per second while a roll key is held. */
+    private static final float ROLL_SPEED = 50F;
+    /** Degrees of field of view per second while a zoom key is held. */
+    private static final float ZOOM_SPEED = 30F;
+    private static long lastHeldKeysNanos;
+
+    /**
+     * Held keys roll and zoom the camera. Done every frame by the time since the last one (not every tick), so the
+     * view turns smoothly at any frame rate.
+     */
+    private static void applyHeldKeys(Minecraft mc, ReplaySession session, EditorState editor) {
+        long now = System.nanoTime();
+        float seconds = lastHeldKeysNanos == 0 ? 0 : Math.min(0.1F, (now - lastHeldKeysNanos) / 1e9F);
+        lastHeldKeysNanos = now;
+        if (mc.screen != null || editor.isPreviewing() || seconds <= 0) {
+            return;
+        }
+        ReplayCamera camera = session.camera();
+        float roll = (Keybinds.ROLL_RIGHT.isDown() ? 1 : 0) - (Keybinds.ROLL_LEFT.isDown() ? 1 : 0);
+        if (roll != 0) {
+            camera.addRoll(roll * ROLL_SPEED * seconds);
+        }
+        float zoom = (Keybinds.FOV_OUT.isDown() ? 1 : 0) - (Keybinds.FOV_IN.isDown() ? 1 : 0);
+        if (zoom != 0) {
+            camera.addFov(zoom * ZOOM_SPEED * seconds);
         }
     }
 
@@ -421,6 +434,7 @@ public final class ClientEvents {
         }
         EditorState editor = EditorState.get();
         Environment.apply(editor.timeline());
+        applyHeldKeys(Minecraft.getInstance(), session, editor);
         if (editor.isPreviewing()) {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
             double renderTime = session.timeMs() - 50 + partial * 50;

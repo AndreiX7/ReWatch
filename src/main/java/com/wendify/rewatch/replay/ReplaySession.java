@@ -95,6 +95,8 @@ public final class ReplaySession {
     private long recordsRead;
     private double timeMs;
     private boolean paused;
+    /** The time the latest handed-over seek goes to, until it has run (NaN otherwise). */
+    private double seekTarget = Double.NaN;
     private double speed = 1.0;
     private boolean loaded;
     private boolean placeCamera = true;
@@ -207,7 +209,11 @@ public final class ReplaySession {
 
     /** Current replay time in milliseconds. */
     public double timeMs() {
-        return Double.isNaN(pendingSeek) ? timeMs : pendingSeek;
+        if (!Double.isNaN(pendingSeek)) {
+            return pendingSeek;
+        }
+        // A seek handed over but not yet carried out: show where it is going, not where the replay was.
+        return Double.isNaN(seekTarget) ? timeMs : seekTarget;
     }
 
     public boolean isLoaded() {
@@ -310,12 +316,16 @@ public final class ReplaySession {
         if (!Double.isNaN(pendingSeek)) {
             double target = pendingSeek;
             pendingSeek = Double.NaN;
+            seekTarget = target;
             seekTasks++;
             mc.tell(() -> {
                 try {
                     doSeek(target);
                 } finally {
                     seekTasks--;
+                    if (seekTasks == 0) {
+                        seekTarget = Double.NaN;
+                    }
                 }
             });
             return;
