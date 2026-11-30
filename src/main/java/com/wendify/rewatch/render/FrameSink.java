@@ -39,9 +39,11 @@ public interface FrameSink {
         private final Path output;
         private final StringBuilder log = new StringBuilder();
         private final Thread logReader;
+        private final boolean spherical;
 
         Ffmpeg(Path exe, ExportSettings s, ExportSettings.Encoder encoder, Path output) throws IOException {
             this.output = output;
+            this.spherical = s.spherical;
             List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-hide_banner", "-loglevel", "warning", "-y",
                     "-f", "rawvideo", "-pix_fmt", "rgba", "-s", s.width + "x" + s.height, "-r", Integer.toString(s.fps),
                     "-i", "-",
@@ -49,8 +51,12 @@ public interface FrameSink {
                     "-vf", "vflip,scale=out_color_matrix=bt709:out_range=tv",
                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"));
             cmd.addAll(codecArgs(s, encoder));
-            cmd.addAll(List.of("-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                    "-metadata", "comment=Made with ReWatch", output.toString()));
+            cmd.addAll(List.of("-pix_fmt", "yuv420p"));
+            if (!s.spherical) {
+                // A 360° file keeps its index at the end, where the 360° tag can be added without moving the video.
+                cmd.addAll(List.of("-movflags", "+faststart"));
+            }
+            cmd.addAll(List.of("-metadata", "comment=Made with ReWatch", output.toString()));
             ReWatch.LOGGER.info("Starting FFmpeg: {}", String.join(" ", cmd));
             process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             in = new BufferedOutputStream(process.getOutputStream(), 1 << 20);
@@ -123,6 +129,13 @@ public interface FrameSink {
             String warnings = lastLog().trim();
             if (!warnings.isEmpty()) {
                 ReWatch.LOGGER.info("FFmpeg said: {}", warnings);
+            }
+            if (spherical) {
+                try {
+                    SphericalMetadata.inject(output);
+                } catch (IOException e) {
+                    ReWatch.LOGGER.warn("Could not tag {} as a 360° video", output, e);
+                }
             }
             return output;
         }

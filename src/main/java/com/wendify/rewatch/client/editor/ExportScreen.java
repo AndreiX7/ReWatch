@@ -33,18 +33,20 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 /** Video settings and the button that starts rendering. Shows the length, frame count and whether FFmpeg is ready. */
 public final class ExportScreen extends Screen {
-    private record Preset(String name, int width, int height, int fps) {
+    private record Preset(String name, int width, int height, int fps, boolean spherical) {
     }
 
     private static final List<Preset> PRESETS = List.of(
-            new Preset("1080p · 60 fps", 1920, 1080, 60),
-            new Preset("1080p · 30 fps", 1920, 1080, 30),
-            new Preset("1440p · 60 fps", 2560, 1440, 60),
-            new Preset("4K · 30 fps", 3840, 2160, 30),
-            new Preset("4K · 60 fps", 3840, 2160, 60),
-            new Preset("720p · 30 fps", 1280, 720, 30),
-            new Preset("Vertical 1080×1920 · 60 fps", 1080, 1920, 60),
-            new Preset("Square 1080 · 30 fps", 1080, 1080, 30));
+            new Preset("1080p · 60 fps", 1920, 1080, 60, false),
+            new Preset("1080p · 30 fps", 1920, 1080, 30, false),
+            new Preset("1440p · 60 fps", 2560, 1440, 60, false),
+            new Preset("4K · 30 fps", 3840, 2160, 30, false),
+            new Preset("4K · 60 fps", 3840, 2160, 60, false),
+            new Preset("720p · 30 fps", 1280, 720, 30, false),
+            new Preset("Vertical 1080×1920 · 60 fps", 1080, 1920, 60, false),
+            new Preset("Square 1080 · 30 fps", 1080, 1080, 30, false),
+            new Preset("360° · 4K · 30 fps", 3840, 1920, 30, true),
+            new Preset("360° · 2560×1280 · 60 fps", 2560, 1280, 60, true));
     private static final int[] FPS = {24, 25, 30, 48, 50, 60, 120};
     private static final int[] BLUR = {1, 2, 4, 8, 16};
     private static final float[] SHUTTER = {0.25F, 0.5F, 0.75F, 1F};
@@ -111,6 +113,7 @@ public final class ExportScreen extends Screen {
             settings.width = p.width();
             settings.height = p.height();
             settings.fps = p.fps();
+            settings.spherical = p.spherical();
             rebuildWidgets();
         }).bounds(x, y, w, 18).tooltip(Tooltip.create(Component.translatable("rewatch.export.preset.tip"))).build());
         y += 21;
@@ -119,6 +122,11 @@ public final class ExportScreen extends Screen {
         heightBox = numberBox(x + third + 4 + 14, y + 1, third - 14, settings.height);
         widthBox.setResponder(v -> parseSize());
         heightBox.setResponder(v -> parseSize());
+        if (settings.spherical) {
+            // A 360° video is always twice as wide as high.
+            heightBox.setEditable(false);
+            heightBox.setTextColorUneditable(Theme.TEXT_DIM);
+        }
         addRenderableWidget(Button.builder(Component.literal(settings.fps + " fps"), b -> {
             settings.fps = next(FPS, settings.fps, !hasShiftDown());
             rebuildWidgets();
@@ -156,12 +164,27 @@ public final class ExportScreen extends Screen {
         shutter.active = settings.motionBlur > 1;
         y += 21;
 
-        addRenderableWidget(Checkbox.builder(Component.translatable("rewatch.export.hud"), font).pos(x, y)
-                .selected(settings.includeHud).onValueChange((c, v) -> settings.includeHud = v)
-                .tooltip(Tooltip.create(Component.translatable("rewatch.export.hud.tip"))).build());
-        addRenderableWidget(Checkbox.builder(Component.translatable("rewatch.export.wait"), font).pos(x + half + 4, y)
+        // Three checkboxes, spaced by their label widths.
+        Checkbox hud = addRenderableWidget(Checkbox.builder(Component.translatable("rewatch.export.hud"), font).pos(x, y)
+                .selected(settings.includeHud && !settings.spherical).onValueChange((c, v) -> settings.includeHud = v)
+                .tooltip(Tooltip.create(Component.translatable(settings.spherical
+                        ? "rewatch.export.hud.tip.spherical" : "rewatch.export.hud.tip"))).build());
+        hud.active = !settings.spherical;
+        Checkbox wait = addRenderableWidget(Checkbox.builder(Component.translatable("rewatch.export.wait"), font)
+                .pos(hud.getX() + hud.getWidth() + 10, y)
                 .selected(settings.waitForChunks).onValueChange((c, v) -> settings.waitForChunks = v)
                 .tooltip(Tooltip.create(Component.translatable("rewatch.export.wait.tip"))).build());
+        addRenderableWidget(Checkbox.builder(Component.translatable("rewatch.export.spherical"), font)
+                .pos(Math.max(wait.getX() + wait.getWidth() + 10, x + w - 17 - 6 - font.width(Component.translatable("rewatch.export.spherical"))), y)
+                .selected(settings.spherical).onValueChange((c, v) -> {
+                    settings.spherical = v;
+                    if (v) {
+                        settings.width = Math.max(64, settings.width) & ~3;
+                        settings.height = settings.width / 2;
+                    }
+                    rebuildWidgets();
+                })
+                .tooltip(Tooltip.create(Component.translatable("rewatch.export.spherical.tip"))).build());
         y += 22;
 
         nameBox = new EditBox(font, x + 34, y + 1, w - 34, 14, Component.translatable("rewatch.export.file"));
@@ -210,7 +233,15 @@ public final class ExportScreen extends Screen {
     private void parseSize() {
         try {
             settings.width = Integer.parseInt(widthBox.getValue());
-            settings.height = Integer.parseInt(heightBox.getValue());
+            if (settings.spherical) {
+                settings.height = settings.width / 2;
+                String h = Integer.toString(settings.height);
+                if (!h.equals(heightBox.getValue())) {
+                    heightBox.setValue(h);
+                }
+            } else {
+                settings.height = Integer.parseInt(heightBox.getValue());
+            }
         } catch (NumberFormatException ignored) {
         }
     }
@@ -218,7 +249,8 @@ public final class ExportScreen extends Screen {
     private int presetIndex() {
         for (int i = 0; i < PRESETS.size(); i++) {
             Preset p = PRESETS.get(i);
-            if (p.width() == settings.width && p.height() == settings.height && p.fps() == settings.fps) {
+            if (p.width() == settings.width && p.height() == settings.height && p.fps() == settings.fps
+                    && p.spherical() == settings.spherical) {
                 return i;
             }
         }
@@ -398,6 +430,10 @@ public final class ExportScreen extends Screen {
         g.drawString(font, ff, x, y, Theme.TEXT, false);
         if (status != null) {
             g.drawCenteredString(font, status, width / 2, panelY + panelH - 36, Theme.TEXT);
+        } else if (settings.spherical) {
+            Component cost = Component.translatable("rewatch.export.spherical.cost", settings.rendersPerFrame(),
+                    settings.faceSize());
+            g.drawCenteredString(font, cost, width / 2, panelY + panelH - 36, Theme.TEXT_FAINT);
         } else if (settings.motionBlur > 1) {
             Component cost = Component.translatable("rewatch.export.blur.cost", settings.motionBlur);
             g.drawCenteredString(font, cost, width / 2, panelY + panelH - 36, Theme.TEXT_FAINT);

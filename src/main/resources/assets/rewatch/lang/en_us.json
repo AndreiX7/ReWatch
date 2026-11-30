@@ -235,5 +235,9 @@
   "rewatch.env.weather.recorded": "Weather: as recorded",
   "rewatch.env.weather.clear": "Weather: clear",
   "rewatch.env.weather.rain": "Weather: rain",
-  "rewatch.env.weather.thunder": "Weather: thunderstorm"
+  "rewatch.env.weather.thunder": "Weather: thunderstorm",
+  "rewatch.export.spherical": "360°",
+  "rewatch.export.spherical.tip": "Make a 360° video viewers can look around in (YouTube, VR headsets). The camera follows the path's position and heading; the horizon stays level.",
+  "rewatch.export.spherical.cost": "360° renders %s views of %spx per frame",
+  "rewatch.export.hud.tip.spherical": "Not available in 360° videos"
 }

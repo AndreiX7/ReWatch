@@ -1,6 +1,7 @@
 package com.wendify.rewatch.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -31,6 +32,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4fStack;
+import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -44,7 +46,8 @@ import org.lwjgl.system.MemoryUtil;
  * exactly the game ticks needed to reach that time and reports the exact partial tick, so entities, particles and the
  * camera are where they should be at that instant. A frame is only kept once the world around the camera has finished
  * building, then read back from the GPU and handed to a writer thread that feeds FFmpeg. With motion blur, several
- * sub-frames spread over the shutter time are averaged into each frame.
+ * sub-frames spread over the shutter time are averaged into each frame. A 360° frame is six 90° views of the same
+ * instant, stitched together (see {@link CubeStitcher}).
  */
 public final class ExportJob {
     @Nullable
@@ -67,6 +70,25 @@ public final class ExportJob {
     private final int totalFrames;
     private final Path output;
     private final FrameSink sink;
+    /** Views per moment: 6 for 360°, else 1. */
+    private final int faces;
+    /** The size the game renders at: the video's, or one cube view's for 360°. */
+    private final int renderW, renderH;
+    @Nullable
+    private final CubeStitcher stitcher;
+    /** For 360°: the six views read back, then the stitched image. */
+    @Nullable
+    private byte[] faceData, sphere;
+    /** For 360° without a camera path: where the camera stood when rendering began. */
+    @Nullable
+    private CameraPose fixedPose;
+    /** For 360°: the heading the fog colour is worked out from, the same for all six views (no seams). */
+    @Nullable
+    private Vector3f frontLook;
+    /** For 360°: a copy of the front view, shown in the window while the other views render. */
+    @Nullable
+    private TextureTarget preview;
+    private int renderedFace;
 
     private Phase phase = Phase.SEEKING;
     private long phaseStarted = Util.getMillis();
@@ -114,6 +136,10 @@ public final class ExportJob {
         this.timeMap = new TimeMap(timeline, range[0], range[1]);
         this.totalFrames = Math.max(1, (int) Math.floor(timeMap.videoDurationMs() / 1000.0 * settings.fps));
         this.output = output;
+        this.faces = settings.spherical ? CubeStitcher.FACES : 1;
+        this.renderW = settings.spherical ? settings.faceSize() : settings.width;
+        this.renderH = settings.spherical ? settings.faceSize() : settings.height;
+        this.stitcher = settings.spherical ? new CubeStitcher(settings.width, settings.height, renderW) : null;
         this.sink = FrameSink.create(settings, encoder, output, ffmpeg);
         int frameBytes = settings.width * settings.height * 4;
         this.freeBuffers = new ArrayBlockingQueue<>(4);
@@ -173,28 +199,34 @@ public final class ExportJob {
         session.setSpeed(1.0);
         session.setPaused(true);
         session.seek(timeMap.startMs());
-        mc.options.hideGui = !settings.includeHud;
+        mc.options.hideGui = !settings.includeHud || settings.spherical;
         mc.options.framerateLimit().set(260);
         mc.options.enableVsync().set(false);
         mc.getSoundManager().pause();
         applySize();
-        readBuffer = MemoryUtil.memAlloc(settings.width * settings.height * 4);
+        readBuffer = MemoryUtil.memAlloc(renderW * renderH * 4 * faces);
         if (settings.motionBlur > 1) {
             accumulator = new int[settings.width * settings.height * 4];
+        }
+        if (stitcher != null) {
+            faceData = new byte[renderW * renderH * 4 * faces];
+            sphere = new byte[settings.width * settings.height * 4];
+            preview = new TextureTarget(renderW, renderH, false, Minecraft.ON_OSX);
         }
         writer.start();
         phase = Phase.SEEKING;
         phaseStarted = Util.getMillis();
-        ReWatch.LOGGER.info("Exporting {} frames at {}x{} {} fps ({}, motion blur {}) to {}", totalFrames, settings.width,
-                settings.height, settings.fps, encoder, settings.motionBlur, output);
+        ReWatch.LOGGER.info("Exporting {} frames at {}x{} {} fps ({}, motion blur {}{}) to {}", totalFrames, settings.width,
+                settings.height, settings.fps, encoder, settings.motionBlur,
+                settings.spherical ? ", 360° from " + renderW + "px views" : "", output);
     }
 
     /** Makes the game render at the video's size. Re-applied if the window is resized during the export. */
     private void applySize() {
         Window window = mc.getWindow();
-        if (window.framebufferWidth != settings.width || window.framebufferHeight != settings.height) {
-            window.framebufferWidth = settings.width;
-            window.framebufferHeight = settings.height;
+        if (window.framebufferWidth != renderW || window.framebufferHeight != renderH) {
+            window.framebufferWidth = renderW;
+            window.framebufferHeight = renderH;
             mc.resizeDisplay();
         }
     }
@@ -228,6 +260,10 @@ public final class ExportJob {
         if (ww <= 0 || wh <= 0) {
             return true;
         }
+        ExportJob job = running;
+        if (job != null && job.preview != null) {
+            target = job.preview;
+        }
         double scale = Math.min(ww / (double) target.width, wh / (double) target.height);
         int dw = (int) (target.width * scale), dh = (int) (target.height * scale);
         int dx = (ww - dw) / 2, dy = (wh - dh) / 2;
@@ -239,6 +275,13 @@ public final class ExportJob {
         GL30.glBlitFramebuffer(0, 0, target.width, target.height, dx, dy, dx + dw, dy + dh, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
         return true;
+    }
+
+    /** For 360°: the look direction the fog colour should use, so all six views agree. Null otherwise. */
+    @Nullable
+    public static Vector3f fogLook() {
+        ExportJob job = running;
+        return job == null ? null : job.frontLook;
     }
 
     // ------------------------------------------------------------------ timing (called by the timer mixin)
@@ -276,7 +319,7 @@ public final class ExportJob {
             if (settings.motionBlur > 1) {
                 double frameMs = 1000.0 / settings.fps;
                 double open = frameMs * settings.shutter;
-                videoMs += -open / 2 + (subIndex + 0.5) * open / settings.motionBlur;
+                videoMs += -open / 2 + (subIndex / faces + 0.5) * open / settings.motionBlur;
                 videoMs = Math.max(0, videoMs);
             }
             targetMs = Math.max(baseMs - TICK_MS, timeMap.replayTimeAt(videoMs));
@@ -308,12 +351,32 @@ public final class ExportJob {
 
     private void frameStart() {
         applySize();
-        if (!hasPath) {
+        CameraPose pose = null;
+        if (hasPath) {
+            double at = phase == Phase.RENDERING ? targetMs : timeMap.startMs();
+            pose = evaluator.evaluate(at, id -> session.locate(id, partial));
+        } else if (stitcher != null) {
+            pose = fixedPose;
+        }
+        if (pose == null) {
             return;
         }
-        double at = phase == Phase.RENDERING ? targetMs : timeMap.startMs();
-        CameraPose pose = evaluator.evaluate(at, id -> session.locate(id, partial));
+        if (stitcher != null) {
+            // One of the six views; the horizon stays level, so the path's pitch, roll and zoom are not used.
+            renderedFace = phase == Phase.RENDERING ? subIndex % faces : 0;
+            float rad = pose.yaw() * net.minecraft.util.Mth.DEG_TO_RAD;
+            frontLook = new Vector3f(-net.minecraft.util.Mth.sin(rad), 0, net.minecraft.util.Mth.cos(rad));
+            pose = new CameraPose(pose.x(), pose.y(), pose.z(), pose.yaw() + CubeStitcher.YAW[renderedFace],
+                    CubeStitcher.PITCH[renderedFace], 0, 90);
+        }
         session.camera().force(pose);
+    }
+
+    /** Where the camera is now, for a 360° video without a camera path. */
+    private CameraPose currentPose() {
+        net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
+        var p = camera.getPosition();
+        return new CameraPose(p.x, p.y, p.z, camera.getYRot(), 0, 0, 90);
     }
 
     private boolean worldSettled() {
@@ -342,6 +405,9 @@ public final class ExportJob {
                 settledFrames = worldSettled() ? settledFrames + 1 : 0;
                 if (settledFrames >= 5 || Util.getMillis() - phaseStarted > WARMUP_TIMEOUT_MS) {
                     phase = Phase.RENDERING;
+                    if (!hasPath && stitcher != null) {
+                        fixedPose = currentPose();
+                    }
                     baseMs = session.timeMs();
                     ticksIssued = 0;
                     targetSet = false;
@@ -351,6 +417,16 @@ public final class ExportJob {
             case RENDERING -> renderingFrameEnd();
         }
         drawProgress();
+        if (preview != null && running == this && (phase != Phase.RENDERING || renderedFace == 0)) {
+            RenderTarget main = mc.getMainRenderTarget();
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, preview.frameBufferId);
+            GL30.glBlitFramebuffer(0, 0, main.width, main.height, 0, 0, preview.width, preview.height,
+                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+            main.bindWrite(true);
+        }
     }
 
     private void renderingFrameEnd() {
@@ -358,7 +434,7 @@ public final class ExportJob {
             return; // more ticks to run before this frame's moment
         }
         RenderTarget target = mc.getMainRenderTarget();
-        if (target.width != settings.width || target.height != settings.height) {
+        if (target.width != renderW || target.height != renderH) {
             return; // the size is being re-applied
         }
         if (settings.waitForChunks && !worldSettled() && Util.getMillis() - holdingSince < FRAME_SETTLE_TIMEOUT_MS) {
@@ -367,7 +443,7 @@ public final class ExportJob {
         capture(target);
         targetSet = false;
         subIndex++;
-        if (subIndex >= settings.motionBlur) {
+        if (subIndex >= settings.motionBlur * faces) {
             subIndex = 0;
             if (!emitFrame()) {
                 return;
@@ -380,19 +456,35 @@ public final class ExportJob {
     }
 
     private void capture(RenderTarget target) {
+        int face = subIndex % faces;
+        int viewBytes = renderW * renderH * 4;
         ByteBuffer buf = readBuffer;
-        buf.clear();
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-        GL11.glReadPixels(0, 0, settings.width, settings.height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+        GL11.glReadPixels(0, 0, renderW, renderH, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE,
+                buf.slice(face * viewBytes, viewBytes));
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        if (face < faces - 1) {
+            return; // the other views of this moment come next
+        }
+        if (stitcher != null) {
+            buf.get(0, faceData);
+            stitcher.stitch(faceData, sphere);
+        }
         if (accumulator != null) {
             int[] acc = accumulator;
-            if (subIndex == 0) {
+            if (subIndex / faces == 0) {
                 java.util.Arrays.fill(acc, 0);
             }
-            for (int i = 0; i < acc.length; i++) {
-                acc[i] += buf.get(i) & 0xFF;
+            if (sphere != null) {
+                byte[] src = sphere;
+                for (int i = 0; i < acc.length; i++) {
+                    acc[i] += src[i] & 0xFF;
+                }
+            } else {
+                for (int i = 0; i < acc.length; i++) {
+                    acc[i] += buf.get(i) & 0xFF;
+                }
             }
         }
     }
@@ -419,6 +511,8 @@ public final class ExportJob {
             for (int i = 0; i < acc.length; i++) {
                 frame[i] = (byte) ((acc[i] + n / 2) / n);
             }
+        } else if (sphere != null) {
+            System.arraycopy(sphere, 0, frame, 0, frame.length);
         } else {
             readBuffer.get(0, frame);
         }
@@ -504,6 +598,13 @@ public final class ExportJob {
             readBuffer = null;
         }
         accumulator = null;
+        faceData = null;
+        sphere = null;
+        frontLook = null;
+        if (preview != null) {
+            preview.destroyBuffers();
+            preview = null;
+        }
     }
 
     private void finish() {

@@ -1,0 +1,90 @@
+package com.wendify.rewatch.render;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Test;
+
+class SphericalTest {
+    /** Each view filled with its own index, so the stitched image shows which view every pixel came from. */
+    private static int[] sourceFaces(int width, int height, int face) {
+        CubeStitcher st = new CubeStitcher(width, height, face);
+        byte[] faces = new byte[st.faceBytes() * CubeStitcher.FACES];
+        for (int f = 0; f < CubeStitcher.FACES; f++) {
+            for (int i = 0; i < st.faceBytes(); i += 4) {
+                faces[f * st.faceBytes() + i] = (byte) f;
+            }
+        }
+        byte[] out = new byte[width * height * 4];
+        st.stitch(faces, out);
+        int[] which = new int[width * height];
+        for (int i = 0; i < which.length; i++) {
+            which[i] = out[i * 4];
+        }
+        return which;
+    }
+
+    @Test
+    void viewsLandWhereExpected() {
+        int w = 400, h = 200;
+        int[] f = sourceFaces(w, h, 64);
+        int mid = h / 2;
+        assertEquals(0, f[mid * w + w / 2], "middle is the front view");
+        assertEquals(1, f[mid * w + w * 3 / 4], "a quarter turn right is the right view");
+        assertEquals(2, f[mid * w + 2], "the left edge is behind");
+        assertEquals(2, f[mid * w + w - 3], "the right edge is behind");
+        assertEquals(3, f[mid * w + w / 4], "a quarter turn left is the left view");
+        assertEquals(4, f[(h - 1) * w + w / 2], "the top row (stored last) looks up");
+        assertEquals(5, f[w / 2], "the bottom row (stored first) looks down");
+    }
+
+    @Test
+    void frontViewIsNotMirrored() {
+        // A view whose pixels hold their own column: left of centre in the video must come from the left of the view.
+        int w = 400, h = 200, n = 64;
+        CubeStitcher st = new CubeStitcher(w, h, n);
+        byte[] faces = new byte[st.faceBytes() * CubeStitcher.FACES];
+        for (int row = 0; row < n; row++) {
+            for (int col = 0; col < n; col++) {
+                faces[(row * n + col) * 4] = (byte) col;
+                faces[(row * n + col) * 4 + 1] = (byte) row;
+            }
+        }
+        byte[] out = new byte[w * h * 4];
+        st.stitch(faces, out);
+        int mid = h / 2;
+        assertTrue(out[(mid * w + w / 2 - 20) * 4] < out[(mid * w + w / 2 + 20) * 4], "columns run left to right");
+        assertTrue(out[((mid - 20) * w + w / 2) * 4 + 1] < out[((mid + 20) * w + w / 2) * 4 + 1], "rows run bottom to top");
+    }
+
+    private static byte[] box(String type, byte[]... children) {
+        int size = 8;
+        for (byte[] c : children) {
+            size += c.length;
+        }
+        ByteBuffer b = ByteBuffer.allocate(size).putInt(size).put(type.getBytes(StandardCharsets.US_ASCII));
+        for (byte[] c : children) {
+            b.put(c);
+        }
+        return b.array();
+    }
+
+    @Test
+    void tagsTheVideoTrack() throws Exception {
+        byte[] hdlr = ByteBuffer.allocate(24).putInt(24).put("hdlr".getBytes(StandardCharsets.US_ASCII))
+                .putInt(0).putInt(0).put("vide".getBytes(StandardCharsets.US_ASCII)).array();
+        byte[] trak = box("trak", box("tkhd"), box("mdia", box("mdhd"), hdlr));
+        byte[] moov = box("moov", box("mvhd"), trak);
+        byte[] patched = SphericalMetadata.patchMoov(moov);
+        ByteBuffer b = ByteBuffer.wrap(patched);
+        assertEquals(patched.length, b.getInt(0));
+        int trakAt = 8 + 8;
+        assertEquals(trak.length + (patched.length - moov.length), b.getInt(trakAt), "the track grew by the new box");
+        String text = new String(patched, StandardCharsets.ISO_8859_1);
+        assertTrue(text.contains("<GSpherical:ProjectionType>equirectangular"));
+        assertArrayEquals(patched, SphericalMetadata.patchMoov(patched), "tagging twice changes nothing");
+    }
+}

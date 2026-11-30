@@ -58,6 +58,8 @@ public final class ExportSettings {
     public boolean includeHud;
     /** Hold each frame until the world around the camera has finished building. */
     public boolean waitForChunks = true;
+    /** A 360° video: equirectangular, twice as wide as high, tagged so players let viewers look around. */
+    public boolean spherical;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -94,6 +96,10 @@ public final class ExportSettings {
         // Video encoders want even sizes.
         width = Math.max(16, Math.min(7680, width)) & ~1;
         height = Math.max(16, Math.min(4320, height)) & ~1;
+        if (spherical) {
+            width = Math.max(64, width) & ~3;
+            height = width / 2;
+        }
         fps = Math.max(1, Math.min(240, fps));
         motionBlur = Math.max(1, Math.min(32, motionBlur));
         shutter = Math.max(0.05F, Math.min(1F, shutter));
@@ -103,6 +109,19 @@ public final class ExportSettings {
         if (encoder == null) {
             encoder = Encoder.AUTO;
         }
+    }
+
+    /**
+     * The size of each of the six square views a 360° frame is stitched from. A view covers 90°, so it needs about
+     * width / π pixels to match the video's detail in the middle; a little more keeps it sharp after resampling.
+     */
+    public int faceSize() {
+        return Math.min(4096, (int) Math.ceil(width / Math.PI * 1.2)) & ~1;
+    }
+
+    /** How many images are rendered for each frame of the video. */
+    public int rendersPerFrame() {
+        return motionBlur * (spherical ? 6 : 1);
     }
 
     public String extension() {
