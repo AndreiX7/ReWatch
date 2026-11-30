@@ -130,6 +130,10 @@ public final class WorldSnapshot {
                 continue;
             }
             out.add(addEntity(entity));
+            Packet<?> spawnData = complexSpawnData(entity);
+            if (spawnData != null) {
+                out.add(spawnData);
+            }
             out.addAll(entityState(entity));
             if (!entity.getPassengers().isEmpty()) {
                 withPassengers.add(entity);
@@ -144,6 +148,24 @@ public final class WorldSnapshot {
             }
         }
         return out;
+    }
+
+    /**
+     * The extra spawn data a NeoForge server sends right after the spawn packet of an entity that has some (Create's
+     * moving contraptions, for one); without it such entities would come back empty or not at all.
+     */
+    @org.jetbrains.annotations.Nullable
+    public static Packet<?> complexSpawnData(Entity entity) {
+        if (!(entity instanceof net.neoforged.neoforge.entity.IEntityWithComplexSpawn)) {
+            return null;
+        }
+        try {
+            return new net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(
+                    new net.neoforged.neoforge.network.payload.AdvancedAddEntityPayload(entity));
+        } catch (RuntimeException e) {
+            com.wendify.rewatch.ReWatch.LOGGER.warn("Could not capture the spawn data of {}", entity, e);
+            return null;
+        }
     }
 
     /** The packet a server would send to make this entity appear. */

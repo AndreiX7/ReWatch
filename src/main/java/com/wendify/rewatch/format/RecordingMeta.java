@@ -36,6 +36,9 @@ public final class RecordingMeta {
     public int recorderEntityId;
     /** True when recording started mid-session and the opening world state was rebuilt from the client's view. */
     public boolean startedMidSession;
+    /** Singleplayer only: the save's folder name, so playback can find data other mods keep in the save. */
+    @Nullable
+    public String saveFolder;
     public List<MarkerEntry> markers = new ArrayList<>();
 
     public static final class MarkerEntry {

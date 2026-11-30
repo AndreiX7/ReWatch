@@ -15,6 +15,9 @@ displayTest = "IGNORE_ALL_VERSIONS"
 [[mixins]]
 config = "rewatch.mixins.json"
 
+[[mixins]]
+config = "rewatch.compat.mixins.json"
+
 [[accessTransformers]]
 file = "META-INF/accesstransformer.cfg"
 

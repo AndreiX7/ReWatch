@@ -5,6 +5,7 @@ import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.format.PacketRecord;
 import com.wendify.rewatch.format.PacketStream;
+import com.wendify.rewatch.compat.DistantHorizonsSupport;
 import com.wendify.rewatch.format.RecordingMeta;
 import com.wendify.rewatch.format.RecordingReader;
 import com.wendify.rewatch.record.PacketCodec;
@@ -73,7 +74,7 @@ import org.jetbrains.annotations.Nullable;
 public final class ReplaySession {
     public static final double MIN_SPEED = 0.05;
     public static final double MAX_SPEED = 16.0;
-    private static final double TICK_MS = 50.0;
+    public static final double TICK_MS = 50.0;
     /** How far back from a seek target sounds and particles are played again, so the moment arrived at sounds alive. */
     private static final long QUIET_SKIP_MARGIN_MS = 250;
 
@@ -176,8 +177,11 @@ public final class ReplaySession {
                 mc.getTelemetryManager().createWorldSessionManager(false, null, null),
                 ClientRegistryLayer.createRegistryAccess().compositeAccess(), FeatureFlags.DEFAULT_FLAGS, null, null,
                 null, Map.of(), null, false, Map.of(), ServerLinks.EMPTY, ConnectionType.NEOFORGE);
-        connection.setupInboundProtocol(ConfigurationProtocols.CLIENTBOUND,
-                new ClientConfigurationPacketListenerImpl(mc, connection, cookie));
+        ClientConfigurationPacketListenerImpl listener = new ClientConfigurationPacketListenerImpl(mc, connection, cookie);
+        // The channels are set up above, as a NeoForge server would have negotiated them; tell the listener so.
+        ((com.wendify.rewatch.mixin.ClientConfigurationAccessor) listener).rewatch$setConnectionType(ConnectionType.NEOFORGE);
+        ((com.wendify.rewatch.mixin.ClientConfigurationAccessor) listener).rewatch$setInitializedConnection(true);
+        connection.setupInboundProtocol(ConfigurationProtocols.CLIENTBOUND, listener);
         connection.setupOutboundProtocol(ConfigurationProtocols.SERVERBOUND);
         mc.pendingConnection = connection;
         ReWatch.LOGGER.info("Opening replay {} ({} ms, {} packets)", file.getFileName(), meta.durationMs, meta.packetCount);
@@ -432,6 +436,11 @@ public final class ReplaySession {
         }
         if (packet instanceof ClientboundRespawnPacket) {
             camera.onRespawn();
+        }
+        if (packet instanceof ClientboundLoginPacket login) {
+            DistantHorizonsSupport.prepare(meta, login.commonPlayerSpawnInfo());
+        } else if (packet instanceof ClientboundRespawnPacket respawn) {
+            DistantHorizonsSupport.prepare(meta, respawn.commonPlayerSpawnInfo());
         }
         LocalPlayer player = mc.player;
         Vec3 velocity = player == null ? null : player.getDeltaMovement();

@@ -22,7 +22,7 @@ java {
 
 repositories {
     maven {
-        // Sodium and Iris for the dev-only shader check (-Pshaders); never shipped.
+        // Other mods for dev-only compatibility checks (-Pshaders, -Pcreate, -Pdh, -Psodium); never shipped.
         name = 'Modrinth'
         url = 'https://api.modrinth.com/maven'
         content { includeGroup('maven.modrinth') }
@@ -82,6 +82,16 @@ dependencies {
     if (project.hasProperty('shaders')) {
         localRuntime "maven.modrinth:sodium:${sodium_version}"
         localRuntime "maven.modrinth:iris:${iris_version}"
+    }
+    // Compatibility checks with popular mods, in dev runs only (never shipped): -Pcreate, -Pdh, -Psodium; combine freely.
+    if (project.hasProperty('create')) {
+        localRuntime "maven.modrinth:create:${create_version}"
+    }
+    if (project.hasProperty('dh')) {
+        localRuntime "maven.modrinth:distanthorizons:${dh_version}"
+    }
+    if (project.hasProperty('sodium') && !project.hasProperty('shaders')) {
+        localRuntime "maven.modrinth:sodium:${sodium_latest_version}"
     }
 
     testImplementation platform("org.junit:junit-bom:${junit_version}")

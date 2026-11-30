@@ -8,6 +8,7 @@ import com.wendify.rewatch.format.RecordingMeta;
 import com.wendify.rewatch.format.RecordingWriter;
 import java.io.IOException;
 import java.nio.file.Path;
+import net.minecraft.world.level.storage.LevelResource;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -101,6 +102,10 @@ public final class Recorder {
         meta.name = world + " " + new SimpleDateFormat("yyyy-MM-dd HH-mm-ss").format(new Date());
         meta.world = world;
         meta.singleplayer = singleplayer;
+        if (singleplayer && mc.getSingleplayerServer() != null) {
+            Path save = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+            meta.saveFolder = save.getFileName() == null ? null : save.getFileName().toString();
+        }
         meta.startedAt = System.currentTimeMillis();
         meta.minecraftVersion = SharedConstants.getCurrentVersion().getName();
         meta.neoforgeVersion = NeoForgeVersion.getVersion();

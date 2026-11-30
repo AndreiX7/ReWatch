@@ -4,6 +4,8 @@
   "package": "com.wendify.rewatch.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "ClientConfigurationAccessor",
+    "ClientPlayerSpectatorMixin",
     "ConnectionMixin",
     "FogRendererMixin",
     "MinecraftBlitMixin",

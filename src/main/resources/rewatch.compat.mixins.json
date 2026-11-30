@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.wendify.rewatch.mixin.compat",
+  "plugin": "com.wendify.rewatch.mixin.compat.CompatMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "DistantHorizonsCloudsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

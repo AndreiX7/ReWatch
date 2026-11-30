@@ -117,7 +117,17 @@ The settings in `config/rewatch-client.toml` can also be changed in game under M
 - No sound in videos yet.
 - Some of your own client-side effects are not recorded: your footsteps, other local sounds, and block-breaking cracks. Everything the server sends is recorded, including other players' versions of these.
 - Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped.
-- Shader packs (Iris) have not been tested yet.
+- Shader packs: ReWatch runs alongside Iris and Sodium. Videos with a shader pack on have not been checked yet. In 360° videos, shader effects that work on the screen image (bloom, lens flares, screen-space reflections) will show seams where the six views meet.
+
+## Works with other mods
+
+Tested with these mods (versions for Minecraft 1.21.1):
+
+- **Create** 6.0.10: machines, moving contraptions and their animations replay and export, including recordings started part-way through a session.
+- **Distant Horizons** 3.3.3: replays and videos show the distant terrain Distant Horizons built while you played, for worlds you have visited with it. ReWatch copies that terrain into Distant Horizons' replay folder when a replay starts. Its clouds follow the replay's clock, so they stop when the replay is paused and move the same way in every export.
+- **Sodium** 0.8.13, and **Iris** 1.8.12 with Sodium 0.6.13 (shaders off): playback, "wait for chunks" and export work.
+
+Mods that only change what the client draws usually work too. Mods that send their own data from the server replay as recorded, as long as the same mods are installed when you watch.
 
 ## Building
 
@@ -128,6 +138,7 @@ Needs JDK 21.
 ./gradlew runClient      # a development client
 ./gradlew runClient -Pworld="Save name"   # straight into a singleplayer world
 ./gradlew runServer      # a development server in run/server; then runClient -Pmp joins it
+./gradlew runClient -Pcreate -Pdh -Psodium   # with other mods for compatibility testing (-Pshaders: Iris)
 ```
 
 ## Licence
