@@ -211,6 +211,36 @@ public final class ExportJob {
         mc.resizeDisplay();
     }
 
+    /**
+     * Shows the frame in the window, scaled to fit with black bars (the window and the video sizes differ). Returns
+     * false to fall back to the plain copy.
+     */
+    public static boolean showFitted(RenderTarget target) {
+        Minecraft mc = Minecraft.getInstance();
+        int ww, wh;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var w = stack.mallocInt(1);
+            var h = stack.mallocInt(1);
+            GLFW.glfwGetFramebufferSize(mc.getWindow().getWindow(), w, h);
+            ww = w.get(0);
+            wh = h.get(0);
+        }
+        if (ww <= 0 || wh <= 0) {
+            return true;
+        }
+        double scale = Math.min(ww / (double) target.width, wh / (double) target.height);
+        int dw = (int) (target.width * scale), dh = (int) (target.height * scale);
+        int dx = (ww - dw) / 2, dy = (wh - dh) / 2;
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+        GlStateManager._viewport(0, 0, ww, wh);
+        GlStateManager._clearColor(0, 0, 0, 1);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
+        GL30.glBlitFramebuffer(0, 0, target.width, target.height, dx, dy, dx + dw, dy + dh, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        return true;
+    }
+
     // ------------------------------------------------------------------ timing (called by the timer mixin)
 
     /**

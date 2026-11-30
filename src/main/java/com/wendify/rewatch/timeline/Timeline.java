@@ -19,6 +19,12 @@ public final class Timeline {
     public Long inMs;
     @Nullable
     public Long outMs;
+    /** Time of day to show instead of the recorded one (0..24000 ticks), or null for as recorded. */
+    @Nullable
+    public Integer dayTime;
+    /** Weather to show instead of the recorded one: "clear", "rain" or "thunder", or null for as recorded. */
+    @Nullable
+    public String weather;
     private int nextId = 1;
     private int version;
 
@@ -233,6 +239,8 @@ public final class Timeline {
         t.markers.addAll(markers);
         t.inMs = inMs;
         t.outMs = outMs;
+        t.dayTime = dayTime;
+        t.weather = weather;
         t.nextId = nextId;
         t.version = version + 1;
         return t;

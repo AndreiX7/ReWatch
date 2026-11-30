@@ -67,6 +67,12 @@ public final class TimelineJson {
         if (t.inMs != null) {
             o.addProperty("in", t.inMs);
         }
+        if (t.dayTime != null) {
+            o.addProperty("dayTime", t.dayTime);
+        }
+        if (t.weather != null) {
+            o.addProperty("weather", t.weather);
+        }
         if (t.outMs != null) {
             o.addProperty("out", t.outMs);
         }
@@ -147,6 +153,12 @@ public final class TimelineJson {
         }
         if (o.has("out")) {
             t.outMs = o.get("out").getAsLong();
+        }
+        if (o.has("dayTime")) {
+            t.dayTime = Math.floorMod(o.get("dayTime").getAsInt(), 24000);
+        }
+        if (o.has("weather")) {
+            t.weather = o.get("weather").getAsString();
         }
         if (o.has("keyframes")) {
             for (JsonElement e : o.getAsJsonArray("keyframes")) {

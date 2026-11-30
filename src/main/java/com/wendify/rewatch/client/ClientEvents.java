@@ -397,10 +397,12 @@ public final class ClientEvents {
             return;
         }
         if (ExportJob.isRunning()) {
+            Environment.apply(EditorState.get().timeline());
             ExportJob.onFrameStart();
             return;
         }
         EditorState editor = EditorState.get();
+        Environment.apply(editor.timeline());
         if (editor.isPreviewing()) {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
             double renderTime = session.timeMs() - 50 + partial * 50;

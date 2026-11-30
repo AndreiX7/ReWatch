@@ -27,7 +27,7 @@ public final class ReplayHud {
         Minecraft mc = Minecraft.getInstance();
         ReplaySession session = ReplaySession.current();
         if (session == null || !session.isLoaded() || mc.options.hideGui || ExportJob.isRunning()
-                || mc.screen instanceof EditorScreen) {
+                || mc.screen instanceof EditorScreen || mc.screen instanceof ExportScreen) {
             return;
         }
         EditorState editor = EditorState.get();

@@ -200,6 +200,10 @@ public final class EditorScreen extends Screen {
             rebuild();
         }, editor.snapToTicks ? "rewatch.editor.snap.on" : "rewatch.editor.snap.off");
         rx -= 22;
+        Timeline active = editor.timeline();
+        literal(active.dayTime != null || active.weather != null ? "☀*" : "☀", rx, y, 20,
+                b -> openEnvironmentMenu(b.getX(), b.getY() + 18), "rewatch.editor.environment");
+        rx -= 22;
         Button redo = literal("↷", rx, y, 20, b -> {
             editor.redo();
             rebuild();
@@ -645,7 +649,9 @@ public final class EditorScreen extends Screen {
             g.drawString(font, title, ix + 6, TOP_H + 8, Theme.KEYFRAME, false);
         }
 
-        super.render(g, mouseX, mouseY, partialTick);
+        // While a menu is open, the buttons under it are not hovered (no tooltips over the menu).
+        boolean menuOpen = easingMenu != null || contextMenu != null || showHelp;
+        super.render(g, menuOpen ? -1000 : mouseX, menuOpen ? -1000 : mouseY, partialTick);
 
         for (NumberField f : fields) {
             f.renderLabel(g);
@@ -1105,6 +1111,35 @@ public final class EditorScreen extends Screen {
 
     // ------------------------------------------------------------------ context menu
 
+    /** Time of day and weather for this timeline (previews and exports), instead of what was recorded. */
+    private void openEnvironmentMenu(int x, int y) {
+        Timeline t = editor.timeline();
+        ContextMenu menu = new ContextMenu(x, y);
+        Object[][] times = {{"rewatch.env.time.recorded", null}, {"rewatch.env.time.sunrise", 23200}, {"rewatch.env.time.morning", 1000},
+                {"rewatch.env.time.noon", 6000}, {"rewatch.env.time.sunset", 12500}, {"rewatch.env.time.night", 18000}};
+        for (Object[] option : times) {
+            Integer value = (Integer) option[1];
+            boolean current = java.util.Objects.equals(t.dayTime, value);
+            menu.add((String) option[0], current, () -> {
+                editor.beginEdit("Time of day");
+                t.dayTime = value;
+                editor.changed();
+            });
+        }
+        String[][] weathers = {{"rewatch.env.weather.recorded", null}, {"rewatch.env.weather.clear", "clear"},
+                {"rewatch.env.weather.rain", "rain"}, {"rewatch.env.weather.thunder", "thunder"}};
+        for (String[] option : weathers) {
+            boolean current = java.util.Objects.equals(t.weather, option[1]);
+            menu.add(option[0], current, () -> {
+                editor.beginEdit("Weather");
+                t.weather = option[1];
+                editor.changed();
+            });
+        }
+        menu.fitTo(width, height);
+        contextMenu = menu;
+    }
+
     private void openContextMenu(double mx, double my) {
         TimelineWidget.Hover h = TIMELINE.hover();
         double time = h == null ? TIMELINE.msAt(mx) : h.timeMs();
@@ -1165,7 +1200,11 @@ public final class EditorScreen extends Screen {
         }
 
         void add(String key, Runnable action) {
-            Component c = Component.translatable(key);
+            add(key, false, action);
+        }
+
+        void add(String key, boolean checked, Runnable action) {
+            Component c = Component.literal(checked ? "● " : "   ").append(Component.translatable(key));
             labels.add(c);
             actions.add(action);
             w = Math.max(w, font.width(c) + 16);

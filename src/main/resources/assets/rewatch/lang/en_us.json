@@ -224,5 +224,16 @@
   "rewatch.export.failed": "Export failed: %s",
   "rewatch.export.saved": "Saved %s (took %s) · %s",
   "rewatch.export.open": "Open the video",
-  "rewatch.export.folder": "Open folder"
+  "rewatch.export.folder": "Open folder",
+  "rewatch.editor.environment": "Time of day and weather for this timeline",
+  "rewatch.env.time.recorded": "Time: as recorded",
+  "rewatch.env.time.sunrise": "Time: sunrise",
+  "rewatch.env.time.morning": "Time: morning",
+  "rewatch.env.time.noon": "Time: noon",
+  "rewatch.env.time.sunset": "Time: sunset",
+  "rewatch.env.time.night": "Time: night",
+  "rewatch.env.weather.recorded": "Weather: as recorded",
+  "rewatch.env.weather.clear": "Weather: clear",
+  "rewatch.env.weather.rain": "Weather: rain",
+  "rewatch.env.weather.thunder": "Weather: thunderstorm"
 }
