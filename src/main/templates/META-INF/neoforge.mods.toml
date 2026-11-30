@@ -1,7 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "${loader_version_range}"
 license = "${mod_license}"
-issueTrackerURL = ""
 
 [[mods]]
 modId = "${mod_id}"
@@ -10,6 +9,8 @@ displayName = "${mod_name}"
 authors = "${mod_authors}"
 logoFile = "rewatch_logo.png"
 description = '''${mod_description}'''
+# Client-only: servers do not need ReWatch, and the server list should not flag servers without it.
+displayTest = "IGNORE_ALL_VERSIONS"
 
 [[mixins]]
 config = "rewatch.mixins.json"

@@ -1,0 +1,135 @@
+# ReWatch
+
+Record your Minecraft sessions. Fly a camera through them along a keyframed path, then export the result as a video.
+
+ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or newer**. It records what the server sends you, so it works in singleplayer and on any server, with no server-side install.
+
+## Features
+
+**Recording**
+- Press F6 to start or stop recording at any time, including partway through a session. The world around you is captured at that moment, so the recording starts complete.
+- Auto-record can start on joining a world or a server (off by default).
+- Press F7 to drop a marker; markers show on the timeline later.
+- Chat is recorded, and can be left out of an export.
+- Recordings are crash-safe. A recording cut short by a crash is recovered the next time you open the replay browser.
+
+**Playback**
+- Open the replay browser from the title screen. It shows thumbnails, search, rename and delete.
+- Play, pause and change speed from 0.05× to 16×.
+- Seek anywhere. Snapshots taken during playback make going back fast.
+- Fly a free camera, tilt it (roll), zoom it (field of view), or watch through any player's or mob's eyes.
+
+**Camera editor** (press M)
+- One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
+- Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
+- Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
+- A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
+- **Look at** or **follow** a player or mob, and an **orbit** button that circles one.
+- The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
+- Several timelines (cameras) per recording, each with its own export range.
+- Time of day and weather can be changed per timeline.
+- Undo and redo, snapping, markers, and right-click menus. Press F1 inside the editor for all shortcuts.
+
+**Export** (press X)
+- MP4 through FFmpeg, or a PNG image sequence.
+- Every frame is rendered at an exact moment, however fast or slow the computer is, so motion is even. Each frame waits until the world around the camera has loaded.
+- Presets from 720p to 4K, plus vertical and square. Any size and frame rate.
+- GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
+- **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
+- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around.
+- While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
+
+## Installing
+
+1. Install [NeoForge](https://neoforged.net/) for Minecraft 1.21.1.
+2. Put `rewatch-<version>.jar` in your `mods` folder. It belongs on the client only; servers do not need it.
+3. For MP4 export, install FFmpeg (below). PNG export works without it.
+
+### FFmpeg
+
+ReWatch does not include FFmpeg; it runs the FFmpeg already on your computer. The export screen shows whether it was found.
+
+| System | Command |
+|---|---|
+| Windows | `winget install Gyan.FFmpeg` |
+| macOS | `brew install ffmpeg` |
+| Debian / Ubuntu | `sudo apt install ffmpeg` |
+| Fedora | `sudo dnf install ffmpeg` |
+
+ReWatch looks in these places, in order:
+- the path set in the config;
+- a `rewatch/ffmpeg` folder in the game folder;
+- the PATH;
+- the usual winget, Scoop, Chocolatey and Homebrew locations.
+
+You can also click **Locate…** on the export screen and choose `ffmpeg` yourself.
+
+## Keys
+
+All keys can be changed under Options → Controls → Key Binds → ReWatch.
+
+| Where | Key | Action |
+|---|---|---|
+| In a world | F6 | Start / stop recording |
+| | F7 | Add a marker |
+| In a replay | P | Play / pause |
+| | M | Open the camera editor |
+| | K | Add a camera keyframe here |
+| | V | Preview the camera path |
+| | ← / → | Step back / forward |
+| | ↑ / ↓ | Faster / slower |
+| | Z / C | Roll left / right |
+| | − / = | Zoom in / out (field of view) |
+| | R | Reset roll and zoom |
+| | I / O | Set the export start / end |
+| | N | Add a marker |
+| | G | Watch through the player or mob you look at |
+| | X | Export |
+
+**Editor shortcuts:**
+- Hold the right mouse button over the world to fly (WASD, Space, Shift).
+- Space plays and pauses; Delete removes the selection.
+- Ctrl+← / → jumps between keyframes; Home / End go to the start / end.
+- Ctrl+Z / Ctrl+Y undo and redo; Ctrl+D copies the selected keyframe to the current time.
+- On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on the speed track adds a speed key.
+- F zooms the timeline to fit, and F1 lists every shortcut.
+
+## Files
+
+All of ReWatch's files live in the `rewatch` folder inside the game folder.
+
+| Path | What it holds |
+|---|---|
+| `rewatch/recordings/*.rwr` | Recordings, each a zip with the packets, details and a thumbnail |
+| `rewatch/recordings/*.timeline.json` | Your camera timelines for each recording (kept apart so editing never rewrites a recording) |
+| `rewatch/exports/` | Exported videos and image sequences |
+| `rewatch/export.json` | The last export settings |
+
+The settings in `config/rewatch-client.toml` can also be changed in game under Mods → ReWatch → Config. They cover:
+- auto-record;
+- recording chat;
+- camera speed and smoothing;
+- how often playback snapshots are taken;
+- the FFmpeg path.
+
+## Known limits
+
+- No sound in videos yet.
+- Some of your own client-side effects are not recorded: your footsteps, other local sounds, and block-breaking cracks. Everything the server sends is recorded, including other players' versions of these.
+- Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped.
+- Shader packs (Iris) have not been tested yet.
+
+## Building
+
+Needs JDK 21.
+
+```
+./gradlew build          # mod jar in build/libs, runs the tests
+./gradlew runClient      # a development client
+./gradlew runClient -Pworld="Save name"   # straight into a singleplayer world
+./gradlew runServer      # a development server in run/server; then runClient -Pmp joins it
+```
+
+## Licence
+
+ReWatch is released under the [MIT licence](LICENSE). It contains no code from other replay mods. FFmpeg is a separate program under its own licence, which ReWatch runs but does not include.
