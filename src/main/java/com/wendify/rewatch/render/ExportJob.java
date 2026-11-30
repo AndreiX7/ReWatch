@@ -371,12 +371,13 @@ public final class ExportJob {
     /**
      * One of the six views of a 360° frame: the keyframed orientation (heading, tilt and roll) turned a quarter turn
      * one way or another. Minecraft orients its camera as yaw, then pitch, then roll (see {@code Camera.setRotation});
-     * the combined rotation is split back into those three. Zoom does not apply: each view is exactly 90°.
+     * the combined rotation is split back into those three. Zoom does not apply: each view has the stitcher's fixed
+     * width, a little more than the 90° it covers.
      */
     private CameraPose cubeView(CameraPose pose, int face) {
         frontLook = CubeStitcher.orientation(pose.yaw(), pose.pitch(), pose.roll()).transform(new Vector3f(0, 0, -1));
         float[] a = CubeStitcher.viewAngles(pose.yaw(), pose.pitch(), pose.roll(), face);
-        return new CameraPose(pose.x(), pose.y(), pose.z(), a[0], a[1], a[2], 90);
+        return new CameraPose(pose.x(), pose.y(), pose.z(), a[0], a[1], a[2], CubeStitcher.VIEW_FOV);
     }
 
     /** Where the camera is now, for a 360° video without a camera path. */

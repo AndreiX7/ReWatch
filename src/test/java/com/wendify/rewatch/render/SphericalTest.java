@@ -63,6 +63,37 @@ class SphericalTest {
         assertTrue(out[((mid - 20) * w + w / 2) * 4 + 1] < out[((mid + 20) * w + w / 2) * 4 + 1], "rows run bottom to top");
     }
 
+    @Test
+    void onlyTheMiddleOfEachViewIsUsed() {
+        // Every pixel of the views' outer border is marked; the stitched image must not contain any of them, and it
+        // must reach the edge of the used middle (so the views still meet without gaps).
+        int w = 800, h = 400, n = 200;
+        CubeStitcher st = new CubeStitcher(w, h, n);
+        double used = n / CubeStitcher.SPAN;
+        int lo = (int) Math.floor((n - used) / 2), hi = (int) Math.ceil((n + used) / 2);
+        byte[] faces = new byte[st.faceBytes() * CubeStitcher.FACES];
+        for (int f = 0; f < CubeStitcher.FACES; f++) {
+            for (int row = 0; row < n; row++) {
+                for (int col = 0; col < n; col++) {
+                    boolean border = col < lo || col >= hi || row < lo || row >= hi;
+                    int i = f * st.faceBytes() + (row * n + col) * 4;
+                    faces[i] = (byte) (border ? 1 : 0);
+                    faces[i + 1] = (byte) col;
+                }
+            }
+        }
+        byte[] out = new byte[w * h * 4];
+        st.stitch(faces, out);
+        int minCol = n, maxCol = 0;
+        for (int i = 0; i < w * h; i++) {
+            assertEquals(0, out[i * 4], "pixel " + i + " came from a view's unused border");
+            int col = out[i * 4 + 1] & 0xFF;
+            minCol = Math.min(minCol, col);
+            maxCol = Math.max(maxCol, col);
+        }
+        assertTrue(minCol <= lo + 1 && maxCol >= hi - 2, "the used middle reaches its edges: " + minCol + ".." + maxCol);
+    }
+
     private static void assertNear(Vector3f want, Vector3f got, String what) {
         assertTrue(want.distance(got) < 1e-3, what + ": expected " + want + " but was " + got);
     }

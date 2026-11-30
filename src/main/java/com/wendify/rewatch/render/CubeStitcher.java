@@ -4,7 +4,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Turns six square 90° views (a cube around the camera) into one equirectangular 360° image.
+ * Turns six square views (a cube around the camera) into one equirectangular 360° image. Each view is rendered a little
+ * wider than the 90° it covers (see {@link #VIEW_FOV}) and only its middle is used.
  *
  * <p>Views, in render order: front, right, back, left, up, down, all relative to the camera: front is where it looks,
  * right is a quarter turn to its right, up is towards the top of its view (so a tilted or rolled camera tilts or rolls
@@ -19,6 +20,13 @@ public final class CubeStitcher {
     public static final float[] PITCH = {0, 0, 0, 0, -90, 90};
 
     private static final float RAD = (float) (Math.PI / 180);
+    /**
+     * How wide each view is rendered. Only its middle 90° is used; the border around it keeps effects that a shader
+     * pack draws towards the screen edges (vignette, bloom, screen-space reflections) away from the seams.
+     */
+    public static final float VIEW_FOV = 110f;
+    /** How far the view reaches, in units where the used middle reaches 1 (tan of half the view). */
+    public static final double SPAN = Math.tan(VIEW_FOV / 2 * Math.PI / 180);
 
     /** A camera's orientation as Minecraft builds it: yaw, then pitch, then roll (see {@code Camera.setRotation}). */
     public static Quaternionf orientation(float yaw, float pitch, float roll) {
@@ -110,8 +118,8 @@ public final class CubeStitcher {
             sx = x / -y;      // looking down, the top of the view is ahead (+z)
             sy = z / -y;
         }
-        int col = clamp((int) ((sx + 1) * 0.5 * face), face);
-        int row = clamp((int) ((sy + 1) * 0.5 * face), face);
+        int col = clamp((int) ((sx / SPAN + 1) * 0.5 * face), face);
+        int row = clamp((int) ((sy / SPAN + 1) * 0.5 * face), face);
         return ((f * face + row) * face + col) * 4;
     }
 

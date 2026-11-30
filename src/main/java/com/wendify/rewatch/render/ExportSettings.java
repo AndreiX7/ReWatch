@@ -112,11 +112,12 @@ public final class ExportSettings {
     }
 
     /**
-     * The size of each of the six square views a 360° frame is stitched from. A view covers 90°, so it needs about
-     * width / π pixels to match the video's detail in the middle; a little more keeps it sharp after resampling.
+     * The size of each of the six square views a 360° frame is stitched from. The 90° a view covers needs about
+     * width / π pixels to match the video's detail; a little more keeps it sharp after resampling, and the view's
+     * unused border (see {@link CubeStitcher#VIEW_FOV}) adds the rest.
      */
     public int faceSize() {
-        return Math.min(4096, (int) Math.ceil(width / Math.PI * 1.2)) & ~1;
+        return Math.min(4096, (int) Math.ceil(width / Math.PI * 1.2 * CubeStitcher.SPAN)) & ~1;
     }
 
     /** How many images are rendered for each frame of the video. */
