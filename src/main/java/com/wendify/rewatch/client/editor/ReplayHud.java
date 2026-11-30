@@ -23,11 +23,20 @@ public final class ReplayHud {
     private ReplayHud() {
     }
 
+    /** How far chat moves up while the bar is shown, so the two do not overlap. */
+    public static final int CHAT_LIFT = 18;
+
+    public static boolean isShown() {
+        Minecraft mc = Minecraft.getInstance();
+        ReplaySession session = ReplaySession.current();
+        return session != null && session.isLoaded() && !mc.options.hideGui && !ExportJob.isRunning()
+                && !(mc.screen instanceof EditorScreen) && !(mc.screen instanceof ExportScreen);
+    }
+
     public static void render(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         ReplaySession session = ReplaySession.current();
-        if (session == null || !session.isLoaded() || mc.options.hideGui || ExportJob.isRunning()
-                || mc.screen instanceof EditorScreen || mc.screen instanceof ExportScreen) {
+        if (!isShown()) {
             return;
         }
         EditorState editor = EditorState.get();

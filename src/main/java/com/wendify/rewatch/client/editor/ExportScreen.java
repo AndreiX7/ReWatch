@@ -406,8 +406,11 @@ public final class ExportScreen extends Screen {
         String info = t.name + " · " + ReplaySession.formatTime(range[0]) + " → " + ReplaySession.formatTime(range[1])
                 + " · " + String.format(Locale.ROOT, "%.1f s · %d frames", secs, (int) Math.floor(secs * settings.fps));
         g.drawString(font, info, x, panelY + 20, Theme.TEXT_DIM, false);
-        if (t.keyframes().isEmpty()) {
-            g.drawString(font, Component.translatable("rewatch.export.no_path"), x + font.width(info) + 6, panelY + 20, Theme.WARNING, false);
+        // Without a camera path the warning goes after the summary if it fits, else on the hint line at the bottom.
+        Component noPath = t.keyframes().isEmpty() ? Component.translatable("rewatch.export.no_path") : null;
+        if (noPath != null && font.width(info) + 6 + font.width(noPath) <= w) {
+            g.drawString(font, noPath, x + font.width(info) + 6, panelY + 20, Theme.WARNING, false);
+            noPath = null;
         }
 
         int y = panelY + 34 + 21;
@@ -430,6 +433,8 @@ public final class ExportScreen extends Screen {
         g.drawString(font, ff, x, y, Theme.TEXT, false);
         if (status != null) {
             g.drawCenteredString(font, status, width / 2, panelY + panelH - 36, Theme.TEXT);
+        } else if (noPath != null) {
+            g.drawCenteredString(font, noPath, width / 2, panelY + panelH - 36, Theme.WARNING);
         } else if (settings.spherical) {
             Component cost = Component.translatable("rewatch.export.spherical.cost", settings.rendersPerFrame(),
                     settings.faceSize());

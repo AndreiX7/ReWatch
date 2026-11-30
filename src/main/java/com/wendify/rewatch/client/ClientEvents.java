@@ -300,6 +300,24 @@ public final class ClientEvents {
         if (ExportJob.isRunning() && (event.getName().equals(VanillaGuiLayers.CROSSHAIR)
                 || event.getName().equals(VanillaGuiLayers.HOTBAR) || event.getName().equals(VanillaGuiLayers.SPECTATOR_TOOLTIP))) {
             event.setCanceled(true);
+            return;
+        }
+        // Chat sits just above the replay bar instead of behind it (not while typing, so clicks on chat still land).
+        if (event.getName().equals(VanillaGuiLayers.CHAT) && ReplayHud.isShown()
+                && !(net.minecraft.client.Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+            event.getGuiGraphics().pose().pushPose();
+            event.getGuiGraphics().pose().translate(0, -ReplayHud.CHAT_LIFT, 0);
+            chatLifted = true;
+        }
+    }
+
+    private static boolean chatLifted;
+
+    @SubscribeEvent
+    public static void onGuiLayerPost(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Post event) {
+        if (chatLifted && event.getName().equals(VanillaGuiLayers.CHAT)) {
+            event.getGuiGraphics().pose().popPose();
+            chatLifted = false;
         }
     }
 

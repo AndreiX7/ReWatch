@@ -357,10 +357,11 @@ public final class ReplayBrowserScreen extends Screen {
                 g.drawString(font, font.plainSubstrByWidth(entry.baseName(), width - THUMB_W - 16), tx, top + 5, Theme.TEXT, false);
                 String date = m.startedAt > 0 ? new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date(m.startedAt)) : "";
                 g.drawString(font, m.world + "  •  " + date, tx, top + 18, Theme.TEXT_DIM, false);
-                String size = entry.sizeBytes() > 1024 * 1024 ? String.format("%.1f MB", entry.sizeBytes() / (1024.0 * 1024))
+                String size = entry.sizeBytes() > 1024 * 1024 ? String.format(java.util.Locale.ROOT, "%.1f MB", entry.sizeBytes() / (1024.0 * 1024))
                         : (entry.sizeBytes() / 1024) + " KB";
                 g.drawString(font, ReplaySession.formatTime(m.durationMs).replaceAll("\\.\\d+$", "") + "  •  " + size
-                        + (m.markers.isEmpty() ? "" : "  •  " + m.markers.size() + " markers"), tx, top + 30, Theme.TEXT_DIM, false);
+                        + (m.markers.isEmpty() ? "" : "  •  " + Component.translatable(m.markers.size() == 1
+                        ? "rewatch.browser.marker_one" : "rewatch.browser.markers", m.markers.size()).getString()), tx, top + 30, Theme.TEXT_DIM, false);
                 if (!modDifferences(m).isEmpty()) {
                     g.drawString(font, Component.translatable("rewatch.browser.badge.mods"), tx, top + 42, Theme.WARNING, false);
                 }

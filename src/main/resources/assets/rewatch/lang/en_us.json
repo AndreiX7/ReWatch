@@ -204,7 +204,7 @@
   "rewatch.export.file": "Name",
   "rewatch.export.open_folder": "Open Folder",
   "rewatch.export.start": "Export ▶",
-  "rewatch.export.no_path": "(no camera path: the camera stays still)",
+  "rewatch.export.no_path": "No camera path: the camera stays still",
   "rewatch.export.ffmpeg.checking": "Looking for FFmpeg...",
   "rewatch.export.ffmpeg.ok": "FFmpeg %s ✔",
   "rewatch.export.ffmpeg.missing": "FFmpeg is needed to make MP4 videos. It is free; ReWatch finds it once installed.",
@@ -239,5 +239,7 @@
   "rewatch.export.spherical": "360°",
   "rewatch.export.spherical.tip": "Make a 360° video viewers can look around in (YouTube, VR headsets). The camera follows the path's position and heading; the horizon stays level.",
   "rewatch.export.spherical.cost": "360° renders %s views of %spx per frame",
-  "rewatch.export.hud.tip.spherical": "Not available in 360° videos"
+  "rewatch.export.hud.tip.spherical": "Not available in 360° videos",
+  "rewatch.browser.marker_one": "1 marker",
+  "rewatch.browser.markers": "%s markers"
 }
