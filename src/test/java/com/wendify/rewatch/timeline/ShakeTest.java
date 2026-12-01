@@ -8,10 +8,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ShakeTest {
-    private static Keyframe key(long t, Shake shake) {
-        Keyframe k = new Keyframe((int) t, t, new CameraPose(0, 0, 0, 0, 0, 0, 70));
+    private static TrackKey<Shake> key(long t, Shake shake) {
+        TrackKey<Shake> k = new TrackKey<>((int) t, t, shake);
         k.easing = Easing.LINEAR;
-        k.shake = shake;
         return k;
     }
 
@@ -27,13 +26,13 @@ class ShakeTest {
 
     @Test
     void sameTimeSameShake() {
-        List<Keyframe> keys = List.of(key(0, Shake.handheld()));
+        List<TrackKey<Shake>> keys = List.of(key(0, Shake.handheld()));
         assertEquals(Shake.along(keys, 1234.5), Shake.along(keys, 1234.5));
     }
 
     @Test
     void handheldIsSmallAndSmooth() {
-        List<Keyframe> keys = List.of(key(0, Shake.handheld()));
+        List<TrackKey<Shake>> keys = List.of(key(0, Shake.handheld()));
         double biggest = 0, biggestStep = 0;
         Shake.Offset previous = Shake.along(keys, 0);
         for (int ms = 1; ms < 60_000; ms += 1) {
@@ -58,7 +57,7 @@ class ShakeTest {
 
     @Test
     void shakeFadesInBetweenKeyframes() {
-        List<Keyframe> keys = List.of(key(0, null), key(1000, Shake.handheld()));
+        List<TrackKey<Shake>> keys = List.of(key(0, null), key(1000, Shake.handheld()));
         Shake.Offset full = Shake.along(List.of(key(0, Shake.handheld())), 250);
         assertEquals(full.roll() * 0.25, Shake.along(keys, 250).roll(), 1e-9);
     }
@@ -66,7 +65,7 @@ class ShakeTest {
     @Test
     void impactStartsAtItsKeyframeAndDiesAway() {
         Shake bang = new Shake(Shake.Style.IMPACT, 1, false);
-        List<Keyframe> keys = List.of(key(0, null), key(1000, bang), key(1100, null));
+        List<TrackKey<Shake>> keys = List.of(key(0, null), key(1000, bang), key(1100, null));
         assertTrue(Shake.along(keys, 999).none());
         double early = 0, late = 0;
         for (int ms = 1010; ms < 1150; ms++) {
@@ -83,8 +82,8 @@ class ShakeTest {
     @Test
     void impactDoesNotInterruptHandheld() {
         Shake bang = new Shake(Shake.Style.IMPACT, 1, false);
-        List<Keyframe> steady = List.of(key(0, Shake.handheld()), key(2000, Shake.handheld()));
-        List<Keyframe> withBang = List.of(key(0, Shake.handheld()), key(1000, bang), key(2000, Shake.handheld()));
+        List<TrackKey<Shake>> steady = List.of(key(0, Shake.handheld()), key(2000, Shake.handheld()));
+        List<TrackKey<Shake>> withBang = List.of(key(0, Shake.handheld()), key(1000, bang), key(2000, Shake.handheld()));
         // Before the jolt the shake is exactly the same.
         assertEquals(Shake.along(steady, 900), Shake.along(withBang, 900));
     }
@@ -108,9 +107,8 @@ class ShakeTest {
     @Test
     void shakeSurvivesSaving() {
         Timeline t = new Timeline();
-        Keyframe k = t.addKeyframe(100, new CameraPose(1, 2, 3, 4, 5, 6, 50));
-        k.shake = new Shake(Shake.Style.WALKING, 1.5, true);
-        assertEquals(k.shake, TimelineJson.readOne(TimelineJson.writeOne(t)).keyframes().getFirst().shake);
+        TrackKey<Shake> k = t.shake().set(100, new Shake(Shake.Style.WALKING, 1.5, true));
+        assertEquals(k.value, TimelineJson.readOne(TimelineJson.writeOne(t)).shake().keys().getFirst().value);
         assertFalse(new Shake(Shake.Style.IMPACT, 99, false).amount() > Shake.MAX_AMOUNT);
     }
 }

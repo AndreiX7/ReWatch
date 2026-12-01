@@ -14,6 +14,10 @@ public final class Timeline {
     private final List<Keyframe> keyframes = new ArrayList<>();
     private final List<SpeedKey> speedKeys = new ArrayList<>();
     private final List<Marker> markers = new ArrayList<>();
+    /** Depth of field: focus and aperture keys (a null value keeps everything sharp from there). */
+    private final Track<Focus> lens = new Track<>(this);
+    /** Camera shake keys (a null value keeps the camera steady from there). */
+    private final Track<Shake> shake = new Track<>(this);
     /** Export range; null means the first / last keyframe (or the whole recording when there are none). */
     @Nullable
     public Long inMs;
@@ -136,6 +140,16 @@ public final class Timeline {
         return null;
     }
 
+    // ------------------------------------------------------------------ effect tracks
+
+    public Track<Focus> lens() {
+        return lens;
+    }
+
+    public Track<Shake> shake() {
+        return shake;
+    }
+
     // ------------------------------------------------------------------ speed track
 
     public List<SpeedKey> speedKeys() {
@@ -236,6 +250,8 @@ public final class Timeline {
             t.keyframes.add(k.copy());
         }
         t.speedKeys.addAll(speedKeys);
+        lens.copyInto(t.lens);
+        shake.copyInto(t.shake);
         t.markers.addAll(markers);
         t.inMs = inMs;
         t.outMs = outMs;

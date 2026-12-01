@@ -22,12 +22,13 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 
 **Camera editor** (press M)
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
+- Lanes for the camera, lens, shake, speed and markers. Lens and shake lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
 - Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
 - Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
 - **Look at** or **follow** a player or mob, and an **orbit** button that circles one.
-- Focus and aperture are keyframed too, so focus pulls (from a player to the background, say) blend smoothly.
-- **Camera shake**, keyframed: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keyframes so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
+- Focus and aperture have their own **lens keys**, so focus pulls (from a player to the background, say) blend smoothly, apart from the camera moves.
+- **Camera shake** with its own keys: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keys so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
 - Several timelines (cameras) per recording, each with its own export range.
 - Time of day and weather can be changed per timeline.
@@ -79,6 +80,8 @@ All keys can be changed under Options → Controls → Key Binds → ReWatch.
 | In a replay | P | Play / pause |
 | | M | Open the camera editor |
 | | K | Add a camera keyframe here |
+| In the editor | L | Add a lens key here |
+| | H | Add a shake key here |
 | | V | Preview the camera path |
 | | ← / → | Step back / forward |
 | | ↑ / ↓ | Faster / slower |
@@ -97,7 +100,7 @@ All keys can be changed under Options → Controls → Key Binds → ReWatch.
 - Space plays and pauses; Delete removes the selection.
 - Ctrl+← / → jumps between keyframes; Home / End go to the start / end.
 - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+D copies the selected keyframe to the current time.
-- On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on the speed track adds a speed key.
+- On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on a lane adds a key there. Drag the bar under the timeline to scroll.
 - F zooms the timeline to fit, and F1 lists every shortcut.
 
 ## Files

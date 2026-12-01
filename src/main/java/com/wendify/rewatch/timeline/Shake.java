@@ -148,48 +148,84 @@ public record Shake(Style style, double amount, boolean move) {
     }
 
     /**
-     * The shake along a timeline at a replay time. Handheld and walking shake blend between keyframes like the rest
-     * of the camera (a hold keeps the start's shake); impact keyframes are jolts that start at their own time and play
-     * out whatever comes after, and do not interrupt the lasting shake around them.
+     * The shake along the shake track at a replay time. Handheld and walking shake blend between keys (a hold keeps
+     * the start's shake); impact keys are jolts that start at their own time and play out whatever comes after, and do
+     * not interrupt the lasting shake around them.
      */
-    public static Offset along(List<Keyframe> keys, double timeMs) {
-        Offset total = lastingAlong(keys, timeMs);
+    public static Offset along(List<TrackKey<Shake>> keys, double timeMs) {
         double seconds = timeMs / 1000.0;
-        for (Keyframe k : keys) {
+        Offset total = Offset.NONE;
+        Lasting l = lastingAt(keys, timeMs);
+        if (l.a != null) {
+            total = total.plus(lasting(l.a, seconds), 1 - l.t);
+        }
+        if (l.b != null && l.t > 0) {
+            total = total.plus(lasting(l.b, seconds), l.t);
+        }
+        for (TrackKey<Shake> k : keys) {
             if (k.timeMs > timeMs) {
                 break;
             }
-            if (k.shake != null && k.shake.style == Style.IMPACT && k.shake.amount > 0) {
-                total = total.plus(motion(Style.IMPACT, seconds - k.timeMs / 1000.0, k.shake.move), k.shake.amount);
+            if (k.value != null && k.value.style == Style.IMPACT && k.value.amount > 0) {
+                total = total.plus(motion(Style.IMPACT, seconds - k.timeMs / 1000.0, k.value.move), k.value.amount);
             }
         }
         return total;
     }
 
-    private static Offset lastingAlong(List<Keyframe> all, double timeMs) {
-        List<Keyframe> keys = all.stream().filter(k -> k.shake == null || k.shake.style != Style.IMPACT).toList();
-        int n = keys.size();
-        double seconds = timeMs / 1000.0;
-        if (n == 0) {
-            return Offset.NONE;
+    /** How strong the lasting (handheld or walking) shake is at a moment, for drawing the shake track. */
+    public static double lastingAmount(List<TrackKey<Shake>> keys, double timeMs) {
+        Lasting l = lastingAt(keys, timeMs);
+        return amountOf(l.a) * (1 - l.t) + amountOf(l.b) * l.t;
+    }
+
+    /** How strong the impacts are at a moment (their envelope), for drawing the shake track. */
+    public static double impactAmount(List<TrackKey<Shake>> keys, double timeMs) {
+        double sum = 0;
+        for (TrackKey<Shake> k : keys) {
+            if (k.timeMs > timeMs) {
+                break;
+            }
+            if (k.value != null && k.value.style == Style.IMPACT) {
+                double dt = (timeMs - k.timeMs) / 1000.0;
+                if (dt <= IMPACT_DECAY * 8) {
+                    sum += k.value.amount * Math.exp(-dt / IMPACT_DECAY);
+                }
+            }
         }
-        Keyframe first = keys.getFirst(), last = keys.get(n - 1);
+        return sum;
+    }
+
+    private static double amountOf(@Nullable Shake s) {
+        return s == null || s.style == Style.IMPACT ? 0 : s.amount;
+    }
+
+    /** The lasting shake around a moment: the key before, the key after, and how far between them (eased). */
+    private record Lasting(@Nullable Shake a, @Nullable Shake b, double t) {
+    }
+
+    private static Lasting lastingAt(List<TrackKey<Shake>> all, double timeMs) {
+        List<TrackKey<Shake>> keys = all.stream().filter(k -> k.value == null || k.value.style != Style.IMPACT).toList();
+        int n = keys.size();
+        if (n == 0) {
+            return new Lasting(null, null, 0);
+        }
+        TrackKey<Shake> first = keys.getFirst(), last = keys.get(n - 1);
         if (n == 1 || timeMs <= first.timeMs) {
-            return lasting(first.shake, seconds);
+            return new Lasting(first.value, null, 0);
         }
         if (timeMs >= last.timeMs) {
-            return lasting(last.shake, seconds);
+            return new Lasting(last.value, null, 0);
         }
         int i = 0;
         while (i < n - 2 && keys.get(i + 1).timeMs <= timeMs) {
             i++;
         }
-        Keyframe a = keys.get(i), b = keys.get(i + 1);
+        TrackKey<Shake> a = keys.get(i), b = keys.get(i + 1);
         if (a.easing == Easing.HOLD || b.timeMs <= a.timeMs) {
-            return lasting(a.shake, seconds);
+            return new Lasting(a.value, null, 0);
         }
-        double e = a.easing.apply((timeMs - a.timeMs) / (double) (b.timeMs - a.timeMs), a.curve);
-        return Offset.NONE.plus(lasting(a.shake, seconds), 1 - e).plus(lasting(b.shake, seconds), e);
+        return new Lasting(a.value, b.value, a.blend(timeMs, b.timeMs));
     }
 
     /** Smooth, repeatable 1D noise: gradient noise in a few octaves, roughly within -1 to 1. */

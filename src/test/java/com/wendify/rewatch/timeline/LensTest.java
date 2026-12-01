@@ -8,10 +8,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class LensTest {
-    private static Keyframe key(long t, Focus focus) {
-        Keyframe k = new Keyframe((int) t, t, new CameraPose(0, 0, 0, 0, 0, 0, 70));
+    private static TrackKey<Focus> key(long t, Focus focus) {
+        TrackKey<Focus> k = new TrackKey<>((int) t, t, focus);
         k.easing = Easing.LINEAR;
-        k.focus = focus;
         return k;
     }
 
@@ -24,7 +23,7 @@ class LensTest {
     @Test
     void focusPullMovesInDioptres() {
         // 2 blocks to 8 blocks: half way is 1/2 and 1/8 averaged (3.2 blocks), as a real focus ring moves.
-        List<Keyframe> keys = List.of(key(0, Focus.manual(2)), key(1000, Focus.manual(8)));
+        List<TrackKey<Focus>> keys = List.of(key(0, Focus.manual(2)), key(1000, Focus.manual(8)));
         Lens mid = Lens.along(keys, 500, k -> Double.NaN);
         assertEquals((0.5 + 0.125) / 2, mid.fixedInverse(), 1e-9);
         assertEquals(1 / Focus.DEFAULT_F_STOP, mid.aperture(), 1e-6);
@@ -33,7 +32,7 @@ class LensTest {
     @Test
     void blurFadesInWithoutFocusPull() {
         // From sharp to focused at 4 blocks: the focus stays at 4 blocks while the aperture opens.
-        List<Keyframe> keys = List.of(key(0, null), key(1000, Focus.manual(4).withFStop(2)));
+        List<TrackKey<Focus>> keys = List.of(key(0, null), key(1000, Focus.manual(4).withFStop(2)));
         Lens quarter = Lens.along(keys, 250, k -> Double.NaN);
         assertEquals(0.25, quarter.fixedInverse(), 1e-9);
         assertEquals(0.25 * 0.5, quarter.aperture(), 1e-9);
@@ -41,7 +40,7 @@ class LensTest {
 
     @Test
     void holdKeepsTheStartLens() {
-        Keyframe a = key(0, Focus.manual(2));
+        TrackKey<Focus> a = key(0, Focus.manual(2));
         a.easing = Easing.HOLD;
         Lens l = Lens.along(List.of(a, key(1000, Focus.manual(8))), 900, k -> Double.NaN);
         assertEquals(0.5, l.fixedInverse(), 1e-9);
@@ -57,7 +56,7 @@ class LensTest {
     @Test
     void autofocusBlendsAsAWeight() {
         Focus auto = Focus.manual(5).withMode(Focus.Mode.CENTER);
-        List<Keyframe> keys = List.of(key(0, Focus.manual(5)), key(1000, auto));
+        List<TrackKey<Focus>> keys = List.of(key(0, Focus.manual(5)), key(1000, auto));
         Lens mid = Lens.along(keys, 500, k -> Double.NaN);
         assertEquals(0.5, mid.centreWeight(), 1e-9);
         assertEquals(0.5 * 0.2, mid.fixedInverse(), 1e-9);
@@ -84,10 +83,40 @@ class LensTest {
     @Test
     void focusSurvivesSaving() {
         Timeline t = new Timeline();
-        Keyframe k = t.addKeyframe(100, new CameraPose(1, 2, 3, 4, 5, 6, 50));
         UUID id = UUID.randomUUID();
-        k.focus = new Focus(Focus.Mode.TARGET, 7.5, 1.4F, id);
-        Keyframe back = TimelineJson.readOne(TimelineJson.writeOne(t)).keyframes().getFirst();
-        assertEquals(k.focus, back.focus);
+        TrackKey<Focus> k = t.lens().set(100, new Focus(Focus.Mode.TARGET, 7.5, 1.4F, id));
+        k.easing = Easing.HOLD;
+        t.lens().set(900, null);
+        Timeline back = TimelineJson.readOne(TimelineJson.writeOne(t));
+        assertEquals(k.value, back.lens().keys().getFirst().value);
+        assertEquals(Easing.HOLD, back.lens().keys().getFirst().easing);
+        assertEquals(null, back.lens().keys().get(1).value);
+    }
+
+    @Test
+    void smoothEasesInAndOut() {
+        TrackKey<Focus> a = key(0, Focus.manual(2));
+        a.easing = Easing.SMOOTH;
+        Lens quarter = Lens.along(List.of(a, key(1000, Focus.manual(8))), 250, k -> Double.NaN);
+        double e = 0.25 * 0.25 * (3 - 2 * 0.25);
+        assertEquals(0.5 + (0.125 - 0.5) * e, quarter.fixedInverse(), 1e-9);
+    }
+
+    @Test
+    void olderTimelinesMoveFocusAndShakeToTheirTracks() {
+        String old = "{\"name\":\"Main\",\"keyframes\":["
+                + "{\"id\":1,\"t\":0,\"pos\":[0,0,0],\"yaw\":0,\"pitch\":0,\"easing\":\"smooth\","
+                + "\"focus\":{\"mode\":\"manual\",\"distance\":3,\"fStop\":2},\"shake\":{\"style\":\"walking\",\"amount\":1}},"
+                + "{\"id\":2,\"t\":1000,\"pos\":[1,0,0],\"yaw\":0,\"pitch\":0,\"easing\":\"smooth\","
+                + "\"focus\":{\"mode\":\"manual\",\"distance\":20,\"fStop\":2}}]}";
+        Timeline t = TimelineJson.readOne(old);
+        assertEquals(2, t.keyframes().size());
+        assertEquals(2, t.lens().keys().size());
+        assertEquals(20, t.lens().keys().get(1).value.distance(), 1e-9);
+        assertEquals(2, t.shake().keys().size());
+        assertEquals(Shake.Style.WALKING, t.shake().keys().getFirst().value.style());
+        assertEquals(null, t.shake().keys().get(1).value);
+        // Ids stay unique across the timeline.
+        assertTrue(t.lens().keys().stream().allMatch(k -> t.keyframe(k.id) == null));
     }
 }

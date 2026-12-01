@@ -75,32 +75,31 @@ public record Lens(double aperture, double fixedInverse, double centreWeight) {
     }
 
     /**
-     * The lens along a timeline at a replay time, eased like the camera path (a hold keeps the start's lens).
+     * The lens along the lens track at a replay time (a hold keeps the start's lens).
      *
-     * @param targetDistance distance to a keyframe's focus target at this moment, or NaN
+     * @param targetDistance distance to a key's focus target at this moment, or NaN
      */
-    public static Lens along(List<Keyframe> keys, double timeMs, ToDoubleFunction<Keyframe> targetDistance) {
+    public static Lens along(List<TrackKey<Focus>> keys, double timeMs, ToDoubleFunction<TrackKey<Focus>> targetDistance) {
         int n = keys.size();
         if (n == 0) {
             return SHARP;
         }
-        Keyframe first = keys.getFirst(), last = keys.get(n - 1);
+        TrackKey<Focus> first = keys.getFirst(), last = keys.get(n - 1);
         if (n == 1 || timeMs <= first.timeMs) {
-            return of(first.focus, targetDistance.applyAsDouble(first));
+            return of(first.value, targetDistance.applyAsDouble(first));
         }
         if (timeMs >= last.timeMs) {
-            return of(last.focus, targetDistance.applyAsDouble(last));
+            return of(last.value, targetDistance.applyAsDouble(last));
         }
         int i = 0;
         while (i < n - 2 && keys.get(i + 1).timeMs <= timeMs) {
             i++;
         }
-        Keyframe a = keys.get(i), b = keys.get(i + 1);
-        Lens la = of(a.focus, targetDistance.applyAsDouble(a));
+        TrackKey<Focus> a = keys.get(i), b = keys.get(i + 1);
+        Lens la = of(a.value, targetDistance.applyAsDouble(a));
         if (a.easing == Easing.HOLD || b.timeMs <= a.timeMs) {
             return la;
         }
-        double u = (timeMs - a.timeMs) / (double) (b.timeMs - a.timeMs);
-        return blend(la, of(b.focus, targetDistance.applyAsDouble(b)), a.easing.apply(u, a.curve));
+        return blend(la, of(b.value, targetDistance.applyAsDouble(b)), a.blend(timeMs, b.timeMs));
     }
 }

@@ -82,7 +82,8 @@ public final class DepthOfField {
 
     /** The lens along a timeline at a replay time, for a camera at this pose. */
     public static Lens lensAlong(Timeline timeline, double replayMs, CameraPose pose, ReplaySession session, float partialTick) {
-        return Lens.along(timeline.keyframes(), replayMs, k -> targetDistance(k, pose, session, partialTick));
+        return Lens.along(timeline.lens().keys(), replayMs, k -> k.value == null || k.value.mode() != Focus.Mode.TARGET
+                ? Double.NaN : distanceTo(k.value.target(), null, pose, session, partialTick));
     }
 
     /** The free camera's lens. */
@@ -90,17 +91,6 @@ public final class DepthOfField {
         Focus f = session.camera().focus();
         double target = f != null && f.mode() == Focus.Mode.TARGET ? distanceTo(f.target(), null, pose, session, partialTick) : Double.NaN;
         return Lens.of(f, target);
-    }
-
-    /** How far a keyframe's focus target is from the camera: its own target, else what the keyframe looks at. */
-    private static double targetDistance(Keyframe k, CameraPose pose, ReplaySession session, float partialTick) {
-        if (k.focus == null || k.focus.mode() != Focus.Mode.TARGET) {
-            return Double.NaN;
-        }
-        if (k.focus.target() != null) {
-            return distanceTo(k.focus.target(), null, pose, session, partialTick);
-        }
-        return k.lookAt == null ? Double.NaN : distanceTo(k.lookAt.entity(), k.lookAt, pose, session, partialTick);
     }
 
     private static double distanceTo(@Nullable UUID entity, @Nullable Keyframe.Target point, CameraPose pose,

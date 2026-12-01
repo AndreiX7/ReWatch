@@ -116,23 +116,6 @@ public final class TimelineJson {
             if (k.follow != null) {
                 j.addProperty("follow", k.follow.toString());
             }
-            if (k.focus != null) {
-                JsonObject f = new JsonObject();
-                f.addProperty("mode", k.focus.mode().id());
-                f.addProperty("distance", k.focus.distance());
-                f.addProperty("fStop", k.focus.fStop());
-                if (k.focus.target() != null) {
-                    f.addProperty("target", k.focus.target().toString());
-                }
-                j.add("focus", f);
-            }
-            if (k.shake != null) {
-                JsonObject s = new JsonObject();
-                s.addProperty("style", k.shake.style().id());
-                s.addProperty("amount", k.shake.amount());
-                s.addProperty("move", k.shake.move());
-                j.add("shake", s);
-            }
             if (k.label != null) {
                 j.addProperty("label", k.label);
             }
@@ -149,6 +132,28 @@ public final class TimelineJson {
             speed.add(j);
         }
         o.add("speed", speed);
+        if (!t.lens().isEmpty()) {
+            JsonArray lens = new JsonArray();
+            for (TrackKey<Focus> k : t.lens().keys()) {
+                JsonObject j = trackKey(k);
+                if (k.value != null) {
+                    j.add("focus", focusJson(k.value));
+                }
+                lens.add(j);
+            }
+            o.add("lens", lens);
+        }
+        if (!t.shake().isEmpty()) {
+            JsonArray shake = new JsonArray();
+            for (TrackKey<Shake> k : t.shake().keys()) {
+                JsonObject j = trackKey(k);
+                if (k.value != null) {
+                    j.add("shake", shakeJson(k.value));
+                }
+                shake.add(j);
+            }
+            o.add("shake", shake);
+        }
         JsonArray markers = new JsonArray();
         for (Marker m : t.markers()) {
             JsonObject j = new JsonObject();
@@ -177,6 +182,7 @@ public final class TimelineJson {
         if (o.has("weather")) {
             t.weather = o.get("weather").getAsString();
         }
+        List<Object[]> oldEffects = new ArrayList<>();
         if (o.has("keyframes")) {
             for (JsonElement e : o.getAsJsonArray("keyframes")) {
                 JsonObject j = e.getAsJsonObject();
@@ -205,18 +211,10 @@ public final class TimelineJson {
                 if (j.has("follow")) {
                     k.follow = UUID.fromString(j.get("follow").getAsString());
                 }
-                if (j.has("focus")) {
-                    JsonObject f = j.getAsJsonObject("focus");
-                    k.focus = new Focus(Focus.Mode.byId(f.has("mode") ? f.get("mode").getAsString() : "manual"),
-                            f.has("distance") ? f.get("distance").getAsDouble() : Focus.DEFAULT_DISTANCE,
-                            f.has("fStop") ? f.get("fStop").getAsFloat() : Focus.DEFAULT_F_STOP,
-                            f.has("target") ? UUID.fromString(f.get("target").getAsString()) : null);
-                }
-                if (j.has("shake")) {
-                    JsonObject s = j.getAsJsonObject("shake");
-                    k.shake = new Shake(Shake.Style.byId(s.has("style") ? s.get("style").getAsString() : "handheld"),
-                            s.has("amount") ? s.get("amount").getAsDouble() : Shake.DEFAULT_AMOUNT,
-                            s.has("move") && s.get("move").getAsBoolean());
+                // Older timelines kept focus and shake on camera keyframes; they become keys on their own tracks.
+                if (j.has("focus") || j.has("shake")) {
+                    oldEffects.add(new Object[] {k, j.has("focus") ? readFocus(j.getAsJsonObject("focus")) : null,
+                            j.has("shake") ? readShake(j.getAsJsonObject("shake")) : null});
                 }
                 if (j.has("label")) {
                     k.label = j.get("label").getAsString();
@@ -237,6 +235,97 @@ public final class TimelineJson {
                 t.addMarker(new Marker(j.get("t").getAsLong(), j.get("name").getAsString()));
             }
         }
+        if (o.has("lens")) {
+            for (JsonElement e : o.getAsJsonArray("lens")) {
+                JsonObject j = e.getAsJsonObject();
+                TrackKey<Focus> k = new TrackKey<>(j.get("id").getAsInt(), j.get("t").getAsLong(),
+                        j.has("focus") ? readFocus(j.getAsJsonObject("focus")) : null);
+                readTrackKey(j, k);
+                t.lens().add(k);
+            }
+        }
+        if (o.has("shake")) {
+            for (JsonElement e : o.getAsJsonArray("shake")) {
+                JsonObject j = e.getAsJsonObject();
+                TrackKey<Shake> k = new TrackKey<>(j.get("id").getAsInt(), j.get("t").getAsLong(),
+                        j.has("shake") ? readShake(j.getAsJsonObject("shake")) : null);
+                readTrackKey(j, k);
+                t.shake().add(k);
+            }
+        }
+        boolean anyFocus = oldEffects.stream().anyMatch(x -> x[1] != null);
+        boolean anyShake = oldEffects.stream().anyMatch(x -> x[2] != null);
+        for (Object[] old : oldEffects) {
+            Keyframe k = (Keyframe) old[0];
+            Easing easing = k.easing == Easing.HOLD ? Easing.HOLD : Easing.LINEAR;
+            if (anyFocus && t.lens().at(k.timeMs) == null) {
+                Focus f = (Focus) old[1];
+                if (f != null && f.mode() == Focus.Mode.TARGET && f.target() == null && k.lookAt != null) {
+                    f = f.withTarget(k.lookAt.entity());
+                }
+                t.lens().set(k.timeMs, f).easing = easing;
+            }
+            if (anyShake && t.shake().at(k.timeMs) == null) {
+                t.shake().set(k.timeMs, (Shake) old[2]).easing = easing;
+            }
+        }
         return t;
+    }
+
+    private static JsonObject trackKey(TrackKey<?> k) {
+        JsonObject j = new JsonObject();
+        j.addProperty("id", k.id);
+        j.addProperty("t", k.timeMs);
+        j.addProperty("easing", k.easing.id());
+        if (k.easing == Easing.CUSTOM) {
+            JsonArray c = new JsonArray();
+            for (double d : k.curve) {
+                c.add(d);
+            }
+            j.add("curve", c);
+        }
+        return j;
+    }
+
+    private static void readTrackKey(JsonObject j, TrackKey<?> k) {
+        k.easing = Easing.byId(j.has("easing") ? j.get("easing").getAsString() : "smooth");
+        if (j.has("curve")) {
+            JsonArray c = j.getAsJsonArray("curve");
+            for (int i = 0; i < 4 && i < c.size(); i++) {
+                k.curve[i] = c.get(i).getAsDouble();
+            }
+        }
+    }
+
+    private static JsonObject focusJson(Focus focus) {
+        JsonObject f = new JsonObject();
+        f.addProperty("mode", focus.mode().id());
+        f.addProperty("distance", focus.distance());
+        f.addProperty("fStop", focus.fStop());
+        if (focus.target() != null) {
+            f.addProperty("target", focus.target().toString());
+        }
+        return f;
+    }
+
+    private static Focus readFocus(JsonObject f) {
+        return new Focus(Focus.Mode.byId(f.has("mode") ? f.get("mode").getAsString() : "manual"),
+                f.has("distance") ? f.get("distance").getAsDouble() : Focus.DEFAULT_DISTANCE,
+                f.has("fStop") ? f.get("fStop").getAsFloat() : Focus.DEFAULT_F_STOP,
+                f.has("target") ? UUID.fromString(f.get("target").getAsString()) : null);
+    }
+
+    private static JsonObject shakeJson(Shake shake) {
+        JsonObject s = new JsonObject();
+        s.addProperty("style", shake.style().id());
+        s.addProperty("amount", shake.amount());
+        s.addProperty("move", shake.move());
+        return s;
+    }
+
+    private static Shake readShake(JsonObject s) {
+        return new Shake(Shake.Style.byId(s.has("style") ? s.get("style").getAsString() : "handheld"),
+                s.has("amount") ? s.get("amount").getAsDouble() : Shake.DEFAULT_AMOUNT,
+                s.has("move") && s.get("move").getAsBoolean());
     }
 }

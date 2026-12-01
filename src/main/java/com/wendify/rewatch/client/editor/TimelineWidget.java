@@ -1,12 +1,19 @@
 package com.wendify.rewatch.client.editor;
 
+import com.wendify.rewatch.client.ui.Icons;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.Easing;
+import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Keyframe;
+import com.wendify.rewatch.timeline.Lens;
 import com.wendify.rewatch.timeline.Marker;
+import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.SpeedKey;
 import com.wendify.rewatch.timeline.Timeline;
+import com.wendify.rewatch.timeline.Track;
+import com.wendify.rewatch.timeline.TrackKey;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -16,24 +23,42 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The timeline: a time ruler, the camera track with its keyframes (diamonds) and the path segments between them, the
- * speed track, markers, the export range, and the red playhead. Drawn read-only on the HUD while flying, and fully
- * interactive in the editor: click to seek, drag keyframes to retime, scroll to zoom, drag with the middle button (or
- * Shift + scroll) to pan.
+ * The timeline: a time ruler, one lane per property (camera, lens, shake, speed, markers), the export range, the red
+ * playhead and an overview bar of the whole recording. Click to seek, drag keys to retime, Ctrl+click a lane to add a
+ * key, scroll to zoom, drag with the middle button (or Shift + scroll, or the overview bar) to pan.
  */
 public final class TimelineWidget {
     public static final int RULER_H = 14;
-    public static final int TRACK_H = 16;
-    public static final int SPEED_H = 22;
-    public static final int MARKER_H = 10;
-    public static final int LABEL_W = 52;
-    public static final int HEIGHT = RULER_H + TRACK_H + SPEED_H + MARKER_H + 2;
+    public static final int OVERVIEW_H = 7;
+    public static final int LABEL_W = 62;
+
+    /** The rows of the timeline, top to bottom. Lens and shake only show once used (or added with "+ lane"). */
+    public enum Lane {
+        CAMERA(18, "camera", "rewatch.track.camera", Theme.KEYFRAME),
+        LENS(20, "lens", "rewatch.track.lens", Theme.LENS),
+        SHAKE(20, "shake", "rewatch.track.shake", Theme.SHAKE),
+        SPEED(22, "speed", "rewatch.track.speed", Theme.SPEED),
+        MARKERS(12, "marker", "rewatch.track.markers", Theme.MARKER);
+
+        final int height;
+        final String icon;
+        final String label;
+        final int color;
+
+        Lane(int height, String icon, String label, int color) {
+            this.height = height;
+            this.icon = icon;
+            this.label = label;
+            this.color = color;
+        }
+    }
 
     private int x, y, width;
     private double viewStart;
     private double viewEnd = -1;
+    private List<Lane> lanes = List.of(Lane.CAMERA, Lane.SPEED, Lane.MARKERS);
 
-    private enum Drag { NONE, PLAYHEAD, KEYFRAME, SPEED_KEY, PAN, RANGE_IN, RANGE_OUT }
+    private enum Drag { NONE, PLAYHEAD, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
 
     private Drag drag = Drag.NONE;
     private int dragId;
@@ -45,7 +70,12 @@ public final class TimelineWidget {
     private Hover hover;
 
     /** What is under the mouse, for tooltips and the context menu. */
-    public record Hover(@Nullable Keyframe keyframe, @Nullable SpeedKey speedKey, @Nullable Marker marker, double timeMs) {
+    public record Hover(@Nullable Lane lane, @Nullable Keyframe keyframe, @Nullable SpeedKey speedKey,
+                        @Nullable TrackKey<Focus> lensKey, @Nullable TrackKey<Shake> shakeKey, @Nullable Marker marker,
+                        double timeMs) {
+        static Hover at(@Nullable Lane lane, double timeMs) {
+            return new Hover(lane, null, null, null, null, null, timeMs);
+        }
     }
 
     public void setBounds(int x, int y, int width) {
@@ -54,8 +84,71 @@ public final class TimelineWidget {
         this.width = width;
     }
 
-    public int height() {
-        return HEIGHT;
+    /** Which lanes the timeline shows for this editor right now. */
+    public static List<Lane> lanesFor(EditorState editor) {
+        List<Lane> out = new ArrayList<>();
+        out.add(Lane.CAMERA);
+        if (editor.lensLane()) {
+            out.add(Lane.LENS);
+        }
+        if (editor.shakeLane()) {
+            out.add(Lane.SHAKE);
+        }
+        out.add(Lane.SPEED);
+        out.add(Lane.MARKERS);
+        return out;
+    }
+
+    /** The full height for the lanes this editor shows. */
+    public static int heightFor(EditorState editor) {
+        int h = RULER_H + OVERVIEW_H + 3;
+        for (Lane l : lanesFor(editor)) {
+            h += l.height;
+        }
+        return h;
+    }
+
+    private int height() {
+        int h = RULER_H + OVERVIEW_H + 3;
+        for (Lane l : lanes) {
+            h += l.height;
+        }
+        return h;
+    }
+
+    private int laneTop(Lane lane) {
+        int ly = y + RULER_H;
+        for (Lane l : lanes) {
+            if (l == lane) {
+                return ly;
+            }
+            ly += l.height;
+        }
+        return -1;
+    }
+
+    private int lanesBottom() {
+        int ly = y + RULER_H;
+        for (Lane l : lanes) {
+            ly += l.height;
+        }
+        return ly;
+    }
+
+    @Nullable
+    private Lane laneAt(double my) {
+        int ly = y + RULER_H;
+        for (Lane l : lanes) {
+            if (my >= ly && my < ly + l.height) {
+                return l;
+            }
+            ly += l.height;
+        }
+        return null;
+    }
+
+    private int overviewTop() {
+        return lanesBottom() + 2;
     }
 
     private int trackLeft() {
@@ -117,6 +210,7 @@ public final class TimelineWidget {
         Font font = mc.font;
         ReplaySession session = editor.session();
         Timeline t = editor.timeline();
+        lanes = lanesFor(editor);
         long duration = session.durationMs();
         ensureView(duration);
         if (interactive) {
@@ -124,33 +218,73 @@ public final class TimelineWidget {
             ensureView(duration);
         }
         int left = trackLeft(), tw = trackWidth();
-        int rulerY = y, camY = y + RULER_H, speedY = camY + TRACK_H, markY = speedY + SPEED_H;
+        int bottom = lanesBottom();
+        hover = interactive ? hitTest(t, mouseX, mouseY) : null;
 
-        Theme.panel(g, x, y - 2, width, HEIGHT + 4);
-        g.fill(left, camY, left + tw, camY + TRACK_H, Theme.TRACK);
-        g.fill(left, speedY, left + tw, speedY + SPEED_H, Theme.TRACK_ALT);
-        g.fill(left, markY, left + tw, markY + MARKER_H, Theme.TRACK);
-        g.drawString(font, Component.translatable("rewatch.track.camera"), x + 4, camY + 4, Theme.TEXT_DIM, false);
-        g.drawString(font, Component.translatable("rewatch.track.speed"), x + 4, speedY + 7, Theme.TEXT_DIM, false);
-        g.drawString(font, Component.translatable("rewatch.track.markers"), x + 4, markY + 1, Theme.TEXT_FAINT, false);
+        Theme.panel(g, x, y - 2, width, height() + 4);
+        // Lane labels and backgrounds.
+        g.fill(x + 1, y, left - 2, bottom, Theme.LANE_LABEL);
+        int ly = y + RULER_H;
+        boolean alt = false;
+        for (Lane lane : lanes) {
+            g.fill(left, ly, left + tw, ly + lane.height, alt ? Theme.TRACK_ALT : Theme.TRACK);
+            boolean laneHovered = interactive && mouseX >= left && mouseX < left + tw && mouseY >= ly && mouseY < ly + lane.height;
+            if (laneHovered) {
+                g.fill(left, ly, left + tw, ly + lane.height, 0x0CFFFFFF);
+            }
+            int iy = ly + (lane.height - 12) / 2;
+            Icons.draw(g, lane.icon, x + 4, iy, 12, Theme.withAlpha(lane.color, 0xD0));
+            if (lane != Lane.MARKERS) {
+                g.drawString(font, Component.translatable(lane.label), x + 19, ly + (lane.height - 8) / 2, Theme.TEXT_DIM, false);
+            }
+            if (lane == Lane.LENS || lane == Lane.SHAKE) {
+                boolean hot = interactive && overAddKey(lane, mouseX, mouseY);
+                g.drawString(font, "+", left - 9, ly + (lane.height - 8) / 2, hot ? Theme.TEXT : Theme.TEXT_FAINT, false);
+            }
+            ly += lane.height;
+            alt = !alt;
+        }
+        if (canAddLane(editor)) {
+            boolean hot = interactive && overAddLane(mouseX, mouseY);
+            g.drawString(font, Component.translatable("rewatch.track.add_lane"), x + 5, y + 3, hot ? Theme.TEXT : Theme.TEXT_FAINT, false);
+        }
 
-        g.enableScissor(left, y - 2, left + tw, y + HEIGHT + 2);
-        drawRuler(g, font, rulerY, left, tw);
-        drawRange(g, t, rulerY, duration);
-        drawCameraTrack(g, editor, t, camY);
-        drawSpeedTrack(g, editor, t, speedY);
-        drawMarkers(g, t, markY);
+        g.enableScissor(left, y - 2, left + tw, bottom + 1);
+        drawRuler(g, font, y, left, tw);
+        drawRange(g, t, y, bottom, duration);
+        for (Lane lane : lanes) {
+            int top = laneTop(lane);
+            switch (lane) {
+                case CAMERA -> drawCameraLane(g, editor, t, top, lane.height);
+                case LENS -> drawLensLane(g, editor, t, top, lane.height);
+                case SHAKE -> drawShakeLane(g, editor, t, top, lane.height);
+                case SPEED -> drawSpeedLane(g, editor, t, top, lane.height);
+                case MARKERS -> drawMarkers(g, t, top, lane.height);
+            }
+        }
+        if (interactive && hover != null && mouseX >= left && mouseX <= left + tw && mouseY >= y && mouseY < bottom) {
+            int hx = xAt(hover.timeMs());
+            g.fill(hx, y, hx + 1, bottom, 0x40FFFFFF);
+        }
         int px = xAt(session.timeMs());
-        g.fill(px, rulerY, px + 1, markY + MARKER_H, Theme.PLAYHEAD);
-        Theme.diamond(g, px, rulerY + 3, 3, Theme.PLAYHEAD);
+        g.fill(px, y, px + 1, bottom, Theme.PLAYHEAD);
+        Theme.diamond(g, px, y + 3, 3, Theme.PLAYHEAD);
         g.disableScissor();
 
-        hover = interactive ? hitTest(t, mouseX, mouseY) : null;
-        if (interactive && hover != null && mouseX >= left && mouseX <= left + tw) {
-            int hx = xAt(hover.timeMs());
-            if (mouseY >= rulerY && mouseY < markY + MARKER_H) {
-                g.fill(hx, rulerY, hx + 1, markY + MARKER_H, 0x40FFFFFF);
-            }
+        drawOverview(g, editor, t, duration);
+
+        // The time above the playhead while it is dragged, or under the mouse on the ruler.
+        boolean onRuler = interactive && mouseX >= left && mouseX <= left + tw && mouseY >= y && mouseY < y + RULER_H;
+        if (drag == Drag.PLAYHEAD || onRuler) {
+            double ms = drag == Drag.PLAYHEAD ? session.timeMs() : snap(msAt(mouseX));
+            String label = ReplaySession.formatTime(ms);
+            int bw = font.width(label) + 8;
+            int bx = Math.max(left, Math.min(left + tw - bw, xAt(ms) - bw / 2));
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 200);
+            Theme.rounded(g, bx, y - 13, bw, 12, drag == Drag.PLAYHEAD ? Theme.PLAYHEAD : Theme.BUTTON_HOVER);
+            g.drawString(font, label, bx + 4, y - 11, drag == Drag.PLAYHEAD ? 0xFF2A0D0E : Theme.TEXT, false);
+            g.pose().popPose();
         }
     }
 
@@ -178,22 +312,42 @@ public final class TimelineWidget {
         }
     }
 
-    private void drawRange(GuiGraphics g, Timeline t, int rulerY, long duration) {
+    private void drawRange(GuiGraphics g, Timeline t, int rulerY, int bottom, long duration) {
         if (t.inMs == null && t.outMs == null) {
             return;
         }
         int a = xAt(t.rangeStart());
         int b = xAt(t.rangeEnd(duration));
-        g.fill(a, rulerY, b, rulerY + HEIGHT - 2, Theme.RANGE);
-        g.fill(a, rulerY, a + 1, rulerY + HEIGHT - 2, Theme.ACCENT);
-        g.fill(b, rulerY, b + 1, rulerY + HEIGHT - 2, Theme.ACCENT);
+        g.fill(a, rulerY, b, bottom, Theme.RANGE);
+        g.fill(a, rulerY, a + 1, bottom, Theme.ACCENT);
+        g.fill(b, rulerY, b + 1, bottom, Theme.ACCENT);
         g.fill(a, rulerY, a + 4, rulerY + 2, Theme.ACCENT);
         g.fill(b - 3, rulerY, b + 1, rulerY + 2, Theme.ACCENT);
     }
 
-    private void drawCameraTrack(GuiGraphics g, EditorState editor, Timeline t, int camY) {
+    /** A key's symbol, shaped by how it blends into the next: a circle for smooth, a square for hold, else a diamond. */
+    private static void keyShape(GuiGraphics g, int cx, int cy, int r, Easing easing, int color) {
+        switch (easing) {
+            case SMOOTH -> Theme.circle(g, cx, cy, r - 1, color);
+            case HOLD -> Theme.square(g, cx, cy, r - 1, color);
+            default -> Theme.diamond(g, cx, cy, r, color);
+        }
+    }
+
+    private static void key(GuiGraphics g, int cx, int cy, Easing easing, boolean selected, boolean hovered, int color) {
+        int r = selected ? 5 : 4;
+        keyShape(g, cx, cy, r + 1, easing, Theme.withAlpha(0x000000, 0xC0));
+        keyShape(g, cx, cy, r, easing, selected ? Theme.KEYFRAME_SELECTED : hovered ? brighten(color) : color);
+    }
+
+    private static int brighten(int color) {
+        int r = Math.min(255, ((color >> 16) & 0xFF) + 40), gg = Math.min(255, ((color >> 8) & 0xFF) + 40), b = Math.min(255, (color & 0xFF) + 40);
+        return 0xFF000000 | (r << 16) | (gg << 8) | b;
+    }
+
+    private void drawCameraLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
         List<Keyframe> keys = t.keyframes();
-        int mid = camY + TRACK_H / 2;
+        int mid = top + h / 2;
         for (int i = 0; i < keys.size() - 1; i++) {
             Keyframe a = keys.get(i), b = keys.get(i + 1);
             int ax = xAt(a.timeMs), bx = xAt(b.timeMs);
@@ -204,21 +358,15 @@ public final class TimelineWidget {
                 }
             } else {
                 g.fill(ax, mid - 1, bx, mid + 1, color);
-                // Ease markers: a thinner line where the camera is slow.
-                if (a.easing.easesIn()) {
-                    g.fill(ax, mid - 2, ax + Math.min(10, (bx - ax) / 3), mid + 2, Theme.withAlpha(color, 0x60));
-                }
             }
             if (a.follow != null || a.lookAt != null) {
-                g.fill(ax, camY + 2, bx, camY + 3, Theme.MARKER);
+                g.fill(ax, top + 2, bx, top + 3, Theme.MARKER);
             }
         }
         for (Keyframe k : keys) {
-            int kx = xAt(k.timeMs);
             boolean selected = k.id == editor.selectedId();
             boolean hovered = hover != null && hover.keyframe() == k;
-            Theme.diamond(g, kx, mid, selected ? 5 : 4, Theme.withAlpha(0x000000, 0xC0));
-            Theme.diamond(g, kx, mid, selected ? 4 : 3, selected ? Theme.KEYFRAME_SELECTED : hovered ? 0xFFFFE29A : Theme.KEYFRAME);
+            key(g, xAt(k.timeMs), mid, k.easing, selected, hovered, Theme.KEYFRAME);
         }
     }
 
@@ -231,40 +379,119 @@ public final class TimelineWidget {
         };
     }
 
-    private void drawSpeedTrack(GuiGraphics g, EditorState editor, Timeline t, int speedY) {
+    // Lens lane: focus distance on a log scale (near at the bottom, far at the top); the shading shows how wide the
+    // aperture is, so how strong the blur gets.
+    private static final double NEAR = 0.3, FAR = 300;
+
+    private static int focusY(double distance, int top, int h) {
+        double f = (Math.log(Math.max(NEAR, Math.min(FAR, distance))) - Math.log(NEAR)) / (Math.log(FAR) - Math.log(NEAR));
+        return top + h - 3 - (int) Math.round(f * (h - 6));
+    }
+
+    private static double focusDistance(@Nullable Focus f) {
+        if (f == null) {
+            return NEAR;
+        }
+        return f.mode() == Focus.Mode.CENTER ? Math.sqrt(NEAR * FAR) : f.distance();
+    }
+
+    private void drawLensLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
+        List<TrackKey<Focus>> keys = t.lens().keys();
+        int left = trackLeft(), tw = trackWidth();
+        int prevY = Integer.MIN_VALUE;
+        for (int px = left; px < left + tw; px += 2) {
+            Lens lens = Lens.along(keys, msAt(px), k -> Double.NaN);
+            if (lens.sharp()) {
+                prevY = Integer.MIN_VALUE;
+                continue;
+            }
+            double distance = lens.fixedInverse() > 1e-6 ? 1 / lens.fixedInverse() : FAR;
+            if (lens.centreWeight() > 0.5) {
+                distance = Math.sqrt(NEAR * FAR);
+            }
+            int ly = focusY(distance, top, h);
+            int strength = (int) Math.round(Math.min(1, lens.aperture() * 2) * 0x50) + 0x10;
+            g.fill(px, ly, px + 2, top + h - 1, Theme.withAlpha(Theme.LENS, strength));
+            boolean dashed = lens.centreWeight() > 0.5 && ((px / 2) % 3 == 0);
+            if (!dashed) {
+                if (prevY != Integer.MIN_VALUE) {
+                    g.fill(px, Math.min(prevY, ly), px + 1, Math.max(prevY, ly) + 1, Theme.LENS);
+                }
+                g.fill(px, ly, px + 2, ly + 1, Theme.LENS);
+            }
+            prevY = ly;
+        }
+        TrackKey<Focus> selected = editor.selectedLensKey();
+        for (TrackKey<Focus> k : keys) {
+            int ky = k.value == null ? top + h - 4 : focusY(focusDistance(k.value), top, h);
+            boolean hovered = hover != null && hover.lensKey() == k;
+            key(g, xAt(k.timeMs), ky, k.easing, selected == k, hovered, k.value == null ? Theme.TEXT_FAINT : Theme.LENS);
+        }
+    }
+
+    private void drawShakeLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
+        List<TrackKey<Shake>> keys = t.shake().keys();
+        int left = trackLeft(), tw = trackWidth();
+        int mid = top + h / 2;
+        int prevY = Integer.MIN_VALUE;
+        for (int px = left; px < left + tw; px++) {
+            double ms = msAt(px);
+            double lasting = Math.min(1, Shake.lastingAmount(keys, ms) / 2);
+            double impact = Math.min(1, Shake.impactAmount(keys, ms) / 2);
+            if (lasting <= 0.001 && impact <= 0.001) {
+                prevY = Integer.MIN_VALUE;
+                continue;
+            }
+            double amp = h / 2.0 - 3;
+            int sy = mid + (int) Math.round(Math.sin(px * 0.45) * lasting * amp + Math.sin(px * 1.4) * impact * amp);
+            int color = impact > lasting ? Theme.IMPACT : Theme.SHAKE;
+            if (prevY != Integer.MIN_VALUE) {
+                g.fill(px, Math.min(prevY, sy), px + 1, Math.max(prevY, sy) + 1, color);
+            }
+            prevY = sy;
+        }
+        TrackKey<Shake> selected = editor.selectedShakeKey();
+        for (TrackKey<Shake> k : keys) {
+            boolean impact = k.value != null && k.value.style() == Shake.Style.IMPACT;
+            boolean hovered = hover != null && hover.shakeKey() == k;
+            int color = k.value == null ? Theme.TEXT_FAINT : impact ? Theme.IMPACT : Theme.SHAKE;
+            key(g, xAt(k.timeMs), mid, impact ? Easing.LINEAR : k.easing, selected == k, hovered, color);
+        }
+    }
+
+    private void drawSpeedLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
         int left = trackLeft(), tw = trackWidth();
         // 1x line, then the speed curve on a log scale (0.05x at the bottom, 16x at the top).
-        int oneY = speedYFor(1.0, speedY);
+        int oneY = speedYFor(1.0, top, h);
         for (int dx = left; dx < left + tw; dx += 6) {
             g.fill(dx, oneY, dx + 3, oneY + 1, 0xFF3A4352);
         }
         if (!t.speedKeys().isEmpty()) {
             int prevY = -1;
             for (int px = left; px < left + tw; px += 2) {
-                int sy = speedYFor(t.speedAt(msAt(px)), speedY);
+                int sy = speedYFor(t.speedAt(msAt(px)), top, h);
                 if (prevY >= 0) {
                     g.fill(px - 2, Math.min(prevY, sy), px, Math.max(prevY, sy) + 1, Theme.SPEED);
                 }
                 prevY = sy;
             }
             for (SpeedKey s : t.speedKeys()) {
-                int sx = xAt(s.timeMs());
-                int sy = speedYFor(s.speed(), speedY);
                 boolean selected = s.id() == editor.selectedSpeedKey();
-                Theme.square(g, sx, sy, selected ? 3 : 2, selected ? 0xFFFFFFFF : Theme.SPEED);
+                boolean hovered = hover != null && hover.speedKey() == s;
+                key(g, xAt(s.timeMs()), speedYFor(s.speed(), top, h), s.easing(), selected, hovered, Theme.SPEED);
             }
         }
     }
 
-    static int speedYFor(double speed, int speedY) {
+    static int speedYFor(double speed, int top, int h) {
         double lo = Math.log(0.05), hi = Math.log(16);
         double f = (Math.log(Math.max(0.05, Math.min(16, speed))) - lo) / (hi - lo);
-        return speedY + SPEED_H - 3 - (int) Math.round(f * (SPEED_H - 6));
+        return top + h - 4 - (int) Math.round(f * (h - 8));
     }
 
-    static double speedForY(double my, int speedY) {
+    static double speedForY(double my, int top, int h) {
         double lo = Math.log(0.05), hi = Math.log(16);
-        double f = (speedY + SPEED_H - 3 - my) / (SPEED_H - 6);
+        double f = (top + h - 4 - my) / (h - 8);
         f = Math.max(0, Math.min(1, f));
         double s = Math.exp(lo + f * (hi - lo));
         // Snap to friendly values near them.
@@ -276,42 +503,82 @@ public final class TimelineWidget {
         return Math.round(s * 100) / 100.0;
     }
 
-    private void drawMarkers(GuiGraphics g, Timeline t, int markY) {
+    private void drawMarkers(GuiGraphics g, Timeline t, int top, int h) {
         for (Marker m : t.markers()) {
             int mx = xAt(m.timeMs());
-            g.fill(mx, markY + 1, mx + 1, markY + MARKER_H - 1, Theme.MARKER);
-            g.fill(mx + 1, markY + 1, mx + 5, markY + 4, Theme.MARKER);
+            g.fill(mx, top + 1, mx + 1, top + h - 1, Theme.MARKER);
+            g.fill(mx + 1, top + 1, mx + 5, top + 5, Theme.MARKER);
         }
+    }
+
+    /** The whole recording in a thin bar: keyframes, the part of it in view, and the playhead. Drag it to pan. */
+    private void drawOverview(GuiGraphics g, EditorState editor, Timeline t, long duration) {
+        int left = trackLeft(), tw = trackWidth(), oy = overviewTop();
+        g.fill(left, oy, left + tw, oy + OVERVIEW_H, Theme.TRACK_ALT);
+        double d = Math.max(1, duration);
+        for (Keyframe k : t.keyframes()) {
+            int kx = left + (int) Math.round(k.timeMs / d * tw);
+            g.fill(kx, oy + 2, kx + 1, oy + OVERVIEW_H - 2, Theme.withAlpha(Theme.KEYFRAME, 0xA0));
+        }
+        int a = left + (int) Math.round(viewStart / d * tw), b = left + (int) Math.round(viewEnd / d * tw);
+        if (b - a < tw - 1) {
+            g.fill(a, oy, Math.max(a + 3, b), oy + OVERVIEW_H, 0x30FFFFFF);
+            Theme.outline(g, a, oy, Math.max(3, b - a), OVERVIEW_H, 0x70FFFFFF);
+        }
+        int px = left + (int) Math.round(editor.session().timeMs() / d * tw);
+        g.fill(px, oy, px + 1, oy + OVERVIEW_H, Theme.PLAYHEAD);
     }
 
     // ------------------------------------------------------------------ hit testing
 
     @Nullable
     private Hover hitTest(Timeline t, double mx, double my) {
-        if (mx < trackLeft() - 4 || mx > trackLeft() + trackWidth() + 4 || my < y || my > y + HEIGHT) {
+        if (mx < trackLeft() - 4 || mx > trackLeft() + trackWidth() + 4 || my < y || my >= lanesBottom()) {
             return null;
         }
-        int camY = y + RULER_H, speedY = camY + TRACK_H, markY = speedY + SPEED_H;
-        if (my >= camY && my < speedY) {
-            for (Keyframe k : t.keyframes()) {
-                if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
-                    return new Hover(k, null, null, k.timeMs);
+        Lane lane = laneAt(my);
+        if (lane == null) {
+            return Hover.at(null, msAt(mx));
+        }
+        int top = laneTop(lane), h = lane.height;
+        switch (lane) {
+            case CAMERA -> {
+                for (Keyframe k : t.keyframes()) {
+                    if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
+                        return new Hover(lane, k, null, null, null, null, k.timeMs);
+                    }
                 }
             }
-        } else if (my >= speedY && my < markY) {
-            for (SpeedKey s : t.speedKeys()) {
-                if (Math.abs(xAt(s.timeMs()) - mx) <= 4 && Math.abs(speedYFor(s.speed(), speedY) - my) <= 5) {
-                    return new Hover(null, s, null, s.timeMs());
+            case LENS -> {
+                for (TrackKey<Focus> k : t.lens().keys()) {
+                    if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
+                        return new Hover(lane, null, null, k, null, null, k.timeMs);
+                    }
                 }
             }
-        } else if (my >= markY) {
-            for (Marker m : t.markers()) {
-                if (Math.abs(xAt(m.timeMs()) - mx) <= 4) {
-                    return new Hover(null, null, m, m.timeMs());
+            case SHAKE -> {
+                for (TrackKey<Shake> k : t.shake().keys()) {
+                    if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
+                        return new Hover(lane, null, null, null, k, null, k.timeMs);
+                    }
+                }
+            }
+            case SPEED -> {
+                for (SpeedKey s : t.speedKeys()) {
+                    if (Math.abs(xAt(s.timeMs()) - mx) <= 4 && Math.abs(speedYFor(s.speed(), top, h) - my) <= 5) {
+                        return new Hover(lane, null, s, null, null, null, s.timeMs());
+                    }
+                }
+            }
+            case MARKERS -> {
+                for (Marker m : t.markers()) {
+                    if (Math.abs(xAt(m.timeMs()) - mx) <= 4) {
+                        return new Hover(lane, null, null, null, null, m, m.timeMs());
+                    }
                 }
             }
         }
-        return new Hover(null, null, null, msAt(mx));
+        return Hover.at(lane, msAt(mx));
     }
 
     @Nullable
@@ -320,18 +587,55 @@ public final class TimelineWidget {
     }
 
     public boolean isOver(double mx, double my) {
-        return mx >= x && mx <= x + width && my >= y - 2 && my <= y + HEIGHT + 2;
+        return mx >= x && mx <= x + width && my >= y - 2 && my <= y + height() + 2;
+    }
+
+    private static boolean canAddLane(EditorState editor) {
+        return !editor.lensLane() || !editor.shakeLane();
+    }
+
+    /** Whether the mouse is on "+ lane" (top left), which adds the lens or shake lane. */
+    public boolean overAddLane(double mx, double my) {
+        EditorState e = EditorState.currentOrNull();
+        return e != null && canAddLane(e) && mx >= x + 2 && mx < trackLeft() - 2 && my >= y && my < y + RULER_H;
+    }
+
+    /** Whether the mouse is on a lane's "+", which adds a key there at the playhead. */
+    private boolean overAddKey(Lane lane, double mx, double my) {
+        int top = laneTop(lane);
+        return top >= 0 && mx >= trackLeft() - 12 && mx < trackLeft() - 1 && my >= top && my < top + lane.height;
     }
 
     // ------------------------------------------------------------------ mouse
 
     /** Returns true if the click was on the timeline. Right clicks are left to the screen (context menu). */
     public boolean mouseClicked(EditorState editor, double mx, double my, int button) {
-        if (!isOver(mx, my) || mx < trackLeft() - 4) {
+        if (!isOver(mx, my)) {
             return false;
         }
         Timeline t = editor.timeline();
         ReplaySession session = editor.session();
+        if (button == 0) {
+            for (Lane lane : List.of(Lane.LENS, Lane.SHAKE)) {
+                if (lanes.contains(lane) && overAddKey(lane, mx, my)) {
+                    if (lane == Lane.LENS) {
+                        editor.addLensKeyHere();
+                    } else {
+                        editor.addShakeKeyHere();
+                    }
+                    return true;
+                }
+            }
+        }
+        if (mx < trackLeft() - 4) {
+            return button == 0;
+        }
+        int oy = overviewTop();
+        if (button == 0 && my >= oy - 1 && my < oy + OVERVIEW_H + 2) {
+            drag = Drag.OVERVIEW;
+            centreViewOn(mx, session.durationMs());
+            return true;
+        }
         Hover h = hitTest(t, mx, my);
         if (button == 2) {
             drag = Drag.PAN;
@@ -342,8 +646,7 @@ public final class TimelineWidget {
         if (button != 0 || h == null) {
             return button == 1;
         }
-        int camY = y + RULER_H, speedY = camY + TRACK_H;
-        if (my < camY) {
+        if (my < y + RULER_H) {
             // Ruler: grab the range ends if close, else scrub.
             long duration = session.durationMs();
             if ((t.inMs != null || t.outMs != null) && Math.abs(xAt(t.rangeStart()) - mx) <= 3) {
@@ -360,37 +663,73 @@ public final class TimelineWidget {
             session.seek(snap(msAt(mx)));
             return true;
         }
+        dragEditStarted = false;
+        dragOffsetMs = msAt(mx) - h.timeMs();
         if (h.keyframe() != null) {
             editor.select(h.keyframe().id);
             drag = Drag.KEYFRAME;
             dragId = h.keyframe().id;
-            dragOffsetMs = msAt(mx) - h.keyframe().timeMs;
-            dragEditStarted = false;
+            return true;
+        }
+        if (h.lensKey() != null) {
+            editor.selectLensKey(h.lensKey().id);
+            drag = Drag.LENS_KEY;
+            dragId = h.lensKey().id;
+            return true;
+        }
+        if (h.shakeKey() != null) {
+            editor.selectShakeKey(h.shakeKey().id);
+            drag = Drag.SHAKE_KEY;
+            dragId = h.shakeKey().id;
             return true;
         }
         if (h.speedKey() != null) {
             editor.selectSpeedKey(h.speedKey().id());
             drag = Drag.SPEED_KEY;
             dragId = h.speedKey().id();
-            dragEditStarted = false;
             return true;
         }
-        if (my >= speedY && my < speedY + SPEED_H && Screen.hasControlDown()) {
-            // Ctrl+click on the speed track adds a speed key there.
-            editor.beginEdit("Add speed key");
-            SpeedKey key = t.setSpeedKey(Math.round(snap(msAt(mx))), speedForY(my, speedY));
-            editor.selectSpeedKey(key.id());
-            editor.changed();
-            return true;
+        if (Screen.hasControlDown() && h.lane() != null) {
+            // Ctrl+click on a lane adds a key there.
+            long at = Math.round(snap(msAt(mx)));
+            switch (h.lane()) {
+                case SPEED -> {
+                    editor.beginEdit("Add speed key");
+                    int top = laneTop(Lane.SPEED);
+                    SpeedKey key = t.setSpeedKey(at, speedForY(my, top, Lane.SPEED.height));
+                    editor.selectSpeedKey(key.id());
+                    editor.changed();
+                    return true;
+                }
+                case LENS, SHAKE -> {
+                    session.seek(at);
+                    if (h.lane() == Lane.LENS) {
+                        editor.addLensKeyHere();
+                    } else {
+                        editor.addShakeKeyHere();
+                    }
+                    return true;
+                }
+                default -> {
+                }
+            }
         }
         if (h.marker() != null) {
             session.seek(h.marker().timeMs());
             return true;
         }
-        editor.select(-1);
+        editor.clearSelection();
         drag = Drag.PLAYHEAD;
         session.seek(snap(msAt(mx)));
         return true;
+    }
+
+    private void centreViewOn(double mx, long duration) {
+        double span = viewEnd - viewStart;
+        double f = Math.max(0, Math.min(1, (mx - trackLeft()) / trackWidth()));
+        viewStart = f * duration - span / 2;
+        viewEnd = viewStart + span;
+        ensureView(duration);
     }
 
     public boolean mouseDragged(EditorState editor, double mx, double my) {
@@ -403,31 +742,27 @@ public final class TimelineWidget {
                 viewStart = panAnchorMs - (mx - panAnchorX) / trackWidth() * span;
                 viewEnd = viewStart + span;
             }
+            case OVERVIEW -> centreViewOn(mx, session.durationMs());
             case KEYFRAME -> {
                 Keyframe k = t.keyframe(dragId);
                 if (k != null) {
-                    long target = Math.round(snap(msAt(mx) - dragOffsetMs));
-                    target = Math.max(0, Math.min(session.durationMs(), target));
+                    long target = target(session, mx);
                     if (target != k.timeMs) {
-                        if (!dragEditStarted) {
-                            editor.beginEdit("Move keyframe");
-                            dragEditStarted = true;
-                        }
+                        startEdit(editor, "Move keyframe");
                         t.retime(k, target);
                         editor.changed();
                     }
                 }
             }
+            case LENS_KEY -> retimeTrackKey(editor, t.lens(), session, mx, "Move lens key");
+            case SHAKE_KEY -> retimeTrackKey(editor, t.shake(), session, mx, "Move shake key");
             case SPEED_KEY -> {
                 SpeedKey s = t.speedKeys().stream().filter(k -> k.id() == dragId).findFirst().orElse(null);
                 if (s != null) {
-                    if (!dragEditStarted) {
-                        editor.beginEdit("Change speed");
-                        dragEditStarted = true;
-                    }
-                    int speedY = y + RULER_H + TRACK_H;
+                    startEdit(editor, "Change speed");
+                    int top = laneTop(Lane.SPEED);
                     long time = Math.round(snap(msAt(mx)));
-                    t.replaceSpeedKey(new SpeedKey(s.id(), Math.max(0, time), speedForY(my, speedY), s.easing()));
+                    t.replaceSpeedKey(new SpeedKey(s.id(), Math.max(0, time), speedForY(my, top, Lane.SPEED.height), s.easing()));
                     editor.changed();
                 }
             }
@@ -450,6 +785,30 @@ public final class TimelineWidget {
             }
         }
         return true;
+    }
+
+    private long target(ReplaySession session, double mx) {
+        long target = Math.round(snap(msAt(mx) - dragOffsetMs));
+        return Math.max(0, Math.min(session.durationMs(), target));
+    }
+
+    private void startEdit(EditorState editor, String what) {
+        if (!dragEditStarted) {
+            editor.beginEdit(what);
+            dragEditStarted = true;
+        }
+    }
+
+    private <T> void retimeTrackKey(EditorState editor, Track<T> track, ReplaySession session, double mx, String what) {
+        TrackKey<T> k = track.key(dragId);
+        if (k != null) {
+            long target = target(session, mx);
+            if (target != k.timeMs) {
+                startEdit(editor, what);
+                track.retime(k, target);
+                editor.changed();
+            }
+        }
     }
 
     public boolean mouseReleased() {

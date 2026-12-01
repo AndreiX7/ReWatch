@@ -8,7 +8,10 @@ import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.Marker;
 import com.wendify.rewatch.timeline.PathEvaluator;
+import com.wendify.rewatch.timeline.Focus;
+import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Timeline;
+import com.wendify.rewatch.timeline.TrackKey;
 import com.wendify.rewatch.timeline.TimelineJson;
 import com.wendify.rewatch.timeline.UndoStack;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +39,10 @@ public final class EditorState {
     private final UndoStack undo = new UndoStack();
     private int selectedKeyframe = -1;
     private int selectedSpeedKey = -1;
+    private int selectedLensKey = -1;
+    private int selectedShakeKey = -1;
+    /** Effect lanes shown on the timeline even before they have keys (the "+ lane" button). */
+    public boolean showLensLane, showShakeLane;
     private boolean previewing;
     private long previewEnd;
     private boolean dirty;
@@ -123,7 +130,7 @@ public final class EditorState {
         if (index >= 0 && index < timelines.size()) {
             active = index;
             evaluator = new PathEvaluator(timeline());
-            selectedKeyframe = -1;
+            clearSelection();
             undo.clear();
             changed();
         }
@@ -177,17 +184,6 @@ public final class EditorState {
         Keyframe existing = timeline().keyframeAt(t);
         beginEdit(existing != null ? "Update keyframe" : "Add keyframe");
         Keyframe k = timeline().addKeyframe(t, pose);
-        k.focus = session.camera().focus();
-        if (existing == null) {
-            // Lasting shake carries on into a new keyframe; a jolt does not repeat.
-            com.wendify.rewatch.timeline.Shake inherited = null;
-            for (Keyframe o : timeline().keyframes()) {
-                if (o.timeMs < t && (o.shake == null || o.shake.style() != com.wendify.rewatch.timeline.Shake.Style.IMPACT)) {
-                    inherited = o.shake;
-                }
-            }
-            k.shake = inherited;
-        }
         selectedKeyframe = k.id;
         changed();
         return k;
@@ -203,6 +199,16 @@ public final class EditorState {
             beginEdit("Delete speed key");
             timeline().removeSpeedKey(selectedSpeedKey);
             selectedSpeedKey = -1;
+            changed();
+        } else if (selectedLensKey >= 0) {
+            beginEdit("Delete lens key");
+            timeline().lens().remove(selectedLensKey);
+            selectedLensKey = -1;
+            changed();
+        } else if (selectedShakeKey >= 0) {
+            beginEdit("Delete shake key");
+            timeline().shake().remove(selectedShakeKey);
+            selectedShakeKey = -1;
             changed();
         }
     }
@@ -239,6 +245,12 @@ public final class EditorState {
         evaluator = new PathEvaluator(t);
         if (t.keyframe(selectedKeyframe) == null) {
             selectedKeyframe = -1;
+        }
+        if (t.lens().key(selectedLensKey) == null) {
+            selectedLensKey = -1;
+        }
+        if (t.shake().key(selectedShakeKey) == null) {
+            selectedShakeKey = -1;
         }
         dirty = true;
         lastChange = Util.getMillis();
@@ -287,8 +299,15 @@ public final class EditorState {
     }
 
     public void select(int keyframeId) {
+        clearSelection();
         selectedKeyframe = keyframeId;
+    }
+
+    public void clearSelection() {
+        selectedKeyframe = -1;
         selectedSpeedKey = -1;
+        selectedLensKey = -1;
+        selectedShakeKey = -1;
     }
 
     public int selectedSpeedKey() {
@@ -296,8 +315,66 @@ public final class EditorState {
     }
 
     public void selectSpeedKey(int id) {
+        clearSelection();
         selectedSpeedKey = id;
-        selectedKeyframe = -1;
+    }
+
+    @Nullable
+    public TrackKey<Focus> selectedLensKey() {
+        return selectedLensKey < 0 ? null : timeline().lens().key(selectedLensKey);
+    }
+
+    public void selectLensKey(int id) {
+        clearSelection();
+        selectedLensKey = id;
+    }
+
+    @Nullable
+    public TrackKey<Shake> selectedShakeKey() {
+        return selectedShakeKey < 0 ? null : timeline().shake().key(selectedShakeKey);
+    }
+
+    public void selectShakeKey(int id) {
+        clearSelection();
+        selectedShakeKey = id;
+    }
+
+    /** Whether the lens lane is on the timeline: it has keys, or the user added it. */
+    public boolean lensLane() {
+        return showLensLane || !timeline().lens().isEmpty();
+    }
+
+    public boolean shakeLane() {
+        return showShakeLane || !timeline().shake().isEmpty();
+    }
+
+    /** Adds (or updates) a lens key at the playhead with the free camera's focus. */
+    public TrackKey<Focus> addLensKeyHere() {
+        long t = Math.round(session.timeMs());
+        beginEdit(timeline().lens().at(t) != null ? "Update lens key" : "Add lens key");
+        Focus live = session.camera().focus();
+        TrackKey<Focus> before = timeline().lens().before(t);
+        TrackKey<Focus> k = timeline().lens().set(t, live != null ? live
+                : before != null && before.value != null ? before.value : Focus.manual(Focus.DEFAULT_DISTANCE));
+        selectLensKey(k.id);
+        changed();
+        return k;
+    }
+
+    /** Adds a shake key at the playhead, carrying on the lasting shake there (handheld when there is none). */
+    public TrackKey<Shake> addShakeKeyHere() {
+        long t = Math.round(session.timeMs());
+        beginEdit("Add shake key");
+        Shake carry = null;
+        for (TrackKey<Shake> o : timeline().shake().keys()) {
+            if (o.timeMs <= t && (o.value == null || o.value.style() != Shake.Style.IMPACT)) {
+                carry = o.value;
+            }
+        }
+        TrackKey<Shake> k = timeline().shake().set(t, carry != null ? carry : Shake.handheld());
+        selectShakeKey(k.id);
+        changed();
+        return k;
     }
 
     // ------------------------------------------------------------------ path preview

@@ -374,7 +374,7 @@ public final class ExportJob {
         }
         if (stitcher == null && hasPath) {
             // Camera shake (not in 360° videos, where it would make viewers feel sick).
-            pose = com.wendify.rewatch.timeline.Shake.along(evaluator.timeline().keyframes(),
+            pose = com.wendify.rewatch.timeline.Shake.along(evaluator.timeline().shake().keys(),
                     phase == Phase.RENDERING ? targetMs : timeMap.startMs()).apply(pose);
         }
         if (stitcher != null) {
