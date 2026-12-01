@@ -359,7 +359,7 @@ public final class TimelineWidget {
             } else {
                 g.fill(ax, mid - 1, bx, mid + 1, color);
             }
-            if (a.follow != null || a.lookAt != null) {
+            if (a.attach != null || a.lookAt != null) {
                 g.fill(ax, top + 2, bx, top + 3, Theme.MARKER);
             }
         }

@@ -113,8 +113,20 @@ public final class TimelineJson {
                 l.addProperty("z", k.lookAt.z());
                 j.add("lookAt", l);
             }
-            if (k.follow != null) {
-                j.addProperty("follow", k.follow.toString());
+            if (k.attach != null) {
+                JsonObject a = new JsonObject();
+                a.addProperty("entity", k.attach.entity().toString());
+                a.addProperty("name", k.attach.name());
+                a.addProperty("turn", k.attach.turn());
+                a.addProperty("smoothing", k.attach.smoothing());
+                if (k.attach.fallback() != null) {
+                    JsonArray f = new JsonArray();
+                    for (double d : k.attach.fallback()) {
+                        f.add(d);
+                    }
+                    a.add("fallback", f);
+                }
+                j.add("attach", a);
             }
             if (k.label != null) {
                 j.addProperty("label", k.label);
@@ -208,8 +220,24 @@ public final class TimelineJson {
                     UUID entity = l.has("entity") ? UUID.fromString(l.get("entity").getAsString()) : null;
                     k.lookAt = new Keyframe.Target(entity, l.get("x").getAsDouble(), l.get("y").getAsDouble(), l.get("z").getAsDouble());
                 }
-                if (j.has("follow")) {
-                    k.follow = UUID.fromString(j.get("follow").getAsString());
+                if (j.has("attach")) {
+                    JsonObject a = j.getAsJsonObject("attach");
+                    double[] fallback = null;
+                    if (a.has("fallback")) {
+                        JsonArray f = a.getAsJsonArray("fallback");
+                        if (f.size() == 5) {
+                            fallback = new double[5];
+                            for (int i = 0; i < 5; i++) {
+                                fallback[i] = f.get(i).getAsDouble();
+                            }
+                        }
+                    }
+                    k.attach = new Attach(UUID.fromString(a.get("entity").getAsString()),
+                            a.has("name") ? a.get("name").getAsString() : "", a.has("turn") && a.get("turn").getAsBoolean(),
+                            a.has("smoothing") ? a.get("smoothing").getAsDouble() : 0, fallback);
+                } else if (j.has("follow")) {
+                    // Older timelines: follow kept the position offset and the camera's own direction.
+                    k.attach = new Attach(UUID.fromString(j.get("follow").getAsString()), "", false, 0, null);
                 }
                 // Older timelines kept focus and shake on camera keyframes; they become keys on their own tracks.
                 if (j.has("focus") || j.has("shake")) {

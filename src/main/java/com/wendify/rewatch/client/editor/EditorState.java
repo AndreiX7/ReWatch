@@ -4,6 +4,7 @@ import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.format.RecordingFiles;
 import com.wendify.rewatch.format.RecordingMeta;
 import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.timeline.Attach;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.Marker;
@@ -19,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
@@ -179,14 +181,63 @@ public final class EditorState {
     }
 
     public Keyframe addKeyframeHere() {
-        long t = Math.round(session.timeMs());
-        CameraPose pose = session.camera().currentPose();
+        return addKeyframeAt(Math.round(session.timeMs()), session.camera().currentPose());
+    }
+
+    /**
+     * Adds (or updates) a keyframe from a camera pose in the world. It stays on the entity its neighbour is attached
+     * to (the one it replaces, else the one before it), so a shot riding a minecart keeps riding it.
+     */
+    public Keyframe addKeyframeAt(long t, CameraPose world) {
         Keyframe existing = timeline().keyframeAt(t);
+        Keyframe from = existing != null ? existing : timeline().previousKeyframe(t);
+        Attach attach = from != null ? from.attach : null;
         beginEdit(existing != null ? "Update keyframe" : "Add keyframe");
-        Keyframe k = timeline().addKeyframe(t, pose);
+        Keyframe k = timeline().addKeyframe(t, storedPose(attach, world, t));
+        k.attach = attach;
         selectedKeyframe = k.id;
         changed();
         return k;
+    }
+
+    /** The entity whose box is drawn in the world (hovered in the entity list). */
+    @Nullable
+    public UUID highlight;
+
+    /** Where an attached keyframe's entity is at a time: as seen in the replay, else where it was when attached. */
+    @Nullable
+    public double[] anchorOf(Attach attach, double timeMs) {
+        return PathEvaluator.anchorFor(attach, timeMs, session.locator(1F));
+    }
+
+    /** A keyframe's camera pose in the world at its own time. */
+    public CameraPose worldPose(Keyframe k) {
+        if (k.attach == null) {
+            return k.pose;
+        }
+        double[] anchor = anchorOf(k.attach, k.timeMs);
+        if (anchor == null) {
+            return k.pose;
+        }
+        double[] v = {k.pose.x(), k.pose.y(), k.pose.z(), k.pose.yaw(), k.pose.pitch()};
+        Attach.toWorld(anchor, k.attach.turn(), v);
+        return new CameraPose(v[0], v[1], v[2], (float) PathEvaluator.wrapDegrees(v[3]), (float) v[4], k.pose.roll(), k.pose.fov());
+    }
+
+    /** A camera pose in the world as a keyframe at that time stores it: an offset from its entity when attached. */
+    public CameraPose storedPose(@Nullable Attach attach, CameraPose world, double timeMs) {
+        if (attach == null) {
+            return world;
+        }
+        double[] anchor = anchorOf(attach, timeMs);
+        return anchor == null ? world : Attach.toLocal(anchor, attach.turn(), world);
+    }
+
+    /** Attaches a keyframe to another entity or setting (or detaches it, with null), keeping where its camera is. */
+    public void remount(Keyframe k, @Nullable Attach next) {
+        CameraPose world = worldPose(k);
+        k.attach = next;
+        k.pose = storedPose(next, world, k.timeMs);
     }
 
     public void deleteSelected() {
@@ -426,7 +477,7 @@ public final class EditorState {
     /** Every frame while previewing: the camera pose for this frame's replay time. */
     @Nullable
     public CameraPose poseAt(double replayMs, float partialTick) {
-        return evaluator().evaluate(replayMs, id -> session.locate(id, partialTick));
+        return evaluator().evaluate(replayMs, session.locator(partialTick));
     }
 
     // ------------------------------------------------------------------ saving

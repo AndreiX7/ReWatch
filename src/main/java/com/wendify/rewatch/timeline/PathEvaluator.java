@@ -21,6 +21,16 @@ public final class PathEvaluator {
     public interface EntityLocator {
         @Nullable
         double[] locate(UUID entity);
+
+        /**
+         * The entity's anchor {x, y, z, yaw, pitch} at a replay time, with its turning smoothed over that many seconds,
+         * or null if it was never seen. By default: where it is now, facing south.
+         */
+        @Nullable
+        default double[] anchor(UUID entity, double timeMs, double smoothing) {
+            double[] p = locate(entity);
+            return p == null ? null : new double[] {p[0], p[1], p[2], 0, 0};
+        }
     }
 
     private static final int CHANNELS = 7;
@@ -52,15 +62,15 @@ public final class PathEvaluator {
             return null;
         }
         if (n == 1 || timeMs <= times[0]) {
-            return resolve(keys.getFirst(), values[0], locator);
+            return resolve(keys.getFirst(), values[0], timeMs, locator);
         }
         if (timeMs >= times[n - 1]) {
-            return resolve(keys.get(n - 1), values[n - 1], locator);
+            return resolve(keys.get(n - 1), values[n - 1], timeMs, locator);
         }
         int i = segmentAt(timeMs);
         Keyframe a = keys.get(i), b = keys.get(i + 1);
         if (a.easing == Easing.HOLD) {
-            return resolve(a, values[i], locator);
+            return resolve(a, values[i], timeMs, locator);
         }
         double u = (timeMs - times[i]) / (double) (times[i + 1] - times[i]);
         double e = a.easing.apply(u, a.curve);
@@ -71,19 +81,19 @@ public final class PathEvaluator {
         for (int c = 0; c < CHANNELS; c++) {
             v[c] = channel(i, c, e, a.shape);
         }
-        // Following an entity: positions are offsets from it. The end keyframe's offset counts only if it follows the
-        // same entity; otherwise the start offset is held until the next keyframe.
-        if (a.follow != null) {
-            double[] from = values[i];
-            double[] to = a.follow.equals(b.follow) ? values[i + 1] : values[i];
-            for (int c = X; c <= Z; c++) {
-                v[c] = from[c] + (to[c] - from[c]) * e;
-            }
-            double[] anchor = locator == null ? null : locator.locate(a.follow);
+        // Stuck to an entity. Both ends on the same mount: the path is worked out in the entity's frame, then placed
+        // where the entity is. Otherwise (getting on or off): blend between the two ends' places in the world.
+        if (a.attach != null && a.attach.sameMount(b.attach)) {
+            double[] anchor = anchorFor(a.attach, timeMs, locator);
             if (anchor != null) {
-                v[X] += anchor[0];
-                v[Y] += anchor[1];
-                v[Z] += anchor[2];
+                Attach.toWorld(anchor, a.attach.turn(), v);
+            }
+        } else if (a.attach != null || b.attach != null) {
+            double[] from = world(values[i], a, timeMs, locator);
+            double[] to = world(values[i + 1], b, timeMs, locator);
+            to[YAW] = from[YAW] + wrapDegrees(to[YAW] - from[YAW]);
+            for (int c = X; c <= PITCH; c++) {
+                v[c] = from[c] + (to[c] - from[c]) * e;
             }
         }
         applyLookAt(v, a, b, e, locator);
@@ -216,16 +226,32 @@ public final class PathEvaluator {
         return new float[] {yaw, pitch};
     }
 
-    private CameraPose resolve(Keyframe k, double[] v, @Nullable EntityLocator locator) {
+    /** Where an attached keyframe's entity is at a time: found by the locator, else where it was when attached. */
+    @Nullable
+    public static double[] anchorFor(Attach attach, double timeMs, @Nullable EntityLocator locator) {
+        double[] anchor = locator == null ? null : locator.anchor(attach.entity(), timeMs, attach.smoothing());
+        return anchor != null ? anchor : attach.fallback();
+    }
+
+    /** A keyframe's channels in the world at a time (attached keyframes placed where their entity is then). */
+    private static double[] world(double[] v, Keyframe k, double timeMs, @Nullable EntityLocator locator) {
         double[] out = v.clone();
-        if (k.follow != null && locator != null) {
-            double[] anchor = locator.locate(k.follow);
+        if (k.attach != null) {
+            double[] anchor = anchorFor(k.attach, timeMs, locator);
             if (anchor != null) {
-                out[X] += anchor[0];
-                out[Y] += anchor[1];
-                out[Z] += anchor[2];
+                Attach.toWorld(anchor, k.attach.turn(), out);
             }
         }
+        return out;
+    }
+
+    /** Whether two keyframes' poses are in the same frame (both free, or on the same mount), so a curve can join them. */
+    private static boolean sameFrame(Keyframe a, Keyframe b) {
+        return a.attach == null ? b.attach == null : a.attach.sameMount(b.attach);
+    }
+
+    private CameraPose resolve(Keyframe k, double[] v, double timeMs, @Nullable EntityLocator locator) {
+        double[] out = world(v, k, timeMs, locator);
         if (k.lookAt != null) {
             float[] rot = lookRotation(out, targetPosition(k.lookAt, locator));
             out[YAW] = rot[0];
@@ -268,13 +294,17 @@ public final class PathEvaluator {
             values[i] = new double[] {p.x(), p.y(), p.z(), p.yaw(), p.pitch(), p.roll(), p.fov()};
             if (i > 0) {
                 // Unwrap yaw and roll so each keyframe is the nearest equivalent angle to the one before it.
-                values[i][YAW] = values[i - 1][YAW] + wrapDegrees(values[i][YAW] - values[i - 1][YAW]);
+                // (A keyframe on another mount has its yaw in another frame: it is only wrapped.)
+                values[i][YAW] = sameFrame(keys.get(i - 1), k)
+                        ? values[i - 1][YAW] + wrapDegrees(values[i][YAW] - values[i - 1][YAW]) : wrapDegrees(values[i][YAW]);
                 values[i][ROLL] = values[i - 1][ROLL] + wrapDegrees(values[i][ROLL] - values[i - 1][ROLL]);
             }
         }
         for (int i = 0; i < n; i++) {
-            boolean usePrev = i > 0 && keys.get(i - 1).easing != Easing.HOLD && times[i] > times[i - 1];
-            boolean useNext = i < n - 1 && keys.get(i).easing != Easing.HOLD && times[i + 1] > times[i];
+            boolean usePrev = i > 0 && keys.get(i - 1).easing != Easing.HOLD && times[i] > times[i - 1]
+                    && sameFrame(keys.get(i - 1), keys.get(i));
+            boolean useNext = i < n - 1 && keys.get(i).easing != Easing.HOLD && times[i + 1] > times[i]
+                    && sameFrame(keys.get(i), keys.get(i + 1));
             for (int c = 0; c < CHANNELS; c++) {
                 double m;
                 if (usePrev && useNext) {

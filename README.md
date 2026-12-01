@@ -26,7 +26,8 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
 - Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
-- **Look at** or **follow** a player or mob, and an **orbit** button that circles one.
+- **Look at** a player, mob or spot, and an **orbit** button that circles it.
+- **Attach** the camera to anything that moves: a player, mob, minecart, boat or arrow. Pick it from a list of what is nearby (filter by players, mobs, vehicles or projectiles) or click it in the world. **Turn with it** mounts the camera on it (on by default for vehicles and projectiles); off, the camera only moves with it. **Smooth** evens out bobbing and sudden turns, the same in preview and export. If it disappears (an arrow that hits, a mob that dies), the camera stays where it ended. New keyframes stay on the entity of the keyframe before them.
 - Focus and aperture have their own **lens keys**, so focus pulls (from a player to the background, say) blend smoothly, apart from the camera moves.
 - **Camera shake** with its own keys: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keys so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.

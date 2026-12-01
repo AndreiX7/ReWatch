@@ -359,7 +359,7 @@ public final class ExportJob {
         CameraPose pose = null;
         if (hasPath) {
             double at = phase == Phase.RENDERING ? targetMs : timeMap.startMs();
-            pose = evaluator.evaluate(at, id -> session.locate(id, partial));
+            pose = evaluator.evaluate(at, session.locator(partial));
         } else if (stitcher != null) {
             pose = fixedPose;
         }

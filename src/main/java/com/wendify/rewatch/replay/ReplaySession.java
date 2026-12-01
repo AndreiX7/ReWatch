@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.wendify.rewatch.timeline.AnchorHistory;
+import com.wendify.rewatch.timeline.PathEvaluator;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
@@ -35,6 +37,7 @@ import net.minecraft.client.multiplayer.CommonListenerCookie;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.Connection;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.chat.Component;
@@ -642,6 +645,92 @@ public final class ReplaySession {
         }
         channel.close();
         snapshots.clear();
+    }
+
+    /** Where attached-to entities were at each tick, for smoothing and for holding the camera after they are gone. */
+    private final Map<UUID, AnchorHistory> anchors = new java.util.HashMap<>();
+
+    /** Finds entities for camera paths at this frame: where they are now, and their recorded anchors. */
+    public PathEvaluator.EntityLocator locator(float partialTick) {
+        return new PathEvaluator.EntityLocator() {
+            @Override
+            public double[] locate(UUID entity) {
+                return ReplaySession.this.locate(entity, partialTick);
+            }
+
+            @Override
+            public double[] anchor(UUID entity, double timeMs, double smoothing) {
+                return ReplaySession.this.anchor(entity, timeMs, smoothing);
+            }
+        };
+    }
+
+    /**
+     * An entity's anchor {x, y, z, yaw, pitch} at a replay time, smoothed over that many seconds. While the entity is
+     * in the world its current tick is recorded first; once it is gone, the last place it was seen is kept.
+     */
+    @Nullable
+    public double[] anchor(UUID id, double timeMs, double smoothing) {
+        AnchorHistory history = anchors.get(id);
+        ClientLevel level = mc.level;
+        Entity e = level == null ? null : level.getEntities().get(id);
+        if (e != null && !e.isRemoved() && Double.isNaN(pendingSeek) && !fastForwarding) {
+            if (history == null) {
+                history = new AnchorHistory();
+                anchors.put(id, history);
+            }
+            observe(e, history);
+        }
+        return history == null ? null : history.at(timeMs, smoothing);
+    }
+
+    /** Records an entity's anchor at the current tick and the one before (its previous position). */
+    private void observe(Entity e, AnchorHistory history) {
+        long tick = Math.round(this.timeMs / TICK_MS);
+        double half = e.getBbHeight() * 0.5;
+        double x = e.getX(), y = e.getY() + half, z = e.getZ();
+        double xo = e.xo, yo = e.yo + half, zo = e.zo;
+        double tx = e.lerpTargetX(), ty = e.lerpTargetY() + half, tz = e.lerpTargetZ();
+        if (paused || Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(tz - z) > 2) {
+            // Not caught up with the recording (paused right after a seek, or just placed): entities only move to where
+            // the recording has them as they tick, so take that place. What playing recorded is never replaced.
+            if (!history.has(tick)) {
+                double[] near = history.raw(tick * TICK_MS);
+                boolean heads = e instanceof LivingEntity || e instanceof net.minecraft.world.entity.vehicle.Boat;
+                double heading = heads || near == null ? e.lerpTargetYRot() : near[3];
+                history.put(tick, new double[] {tx, ty, tz, heading, near == null ? 0 : near[4]});
+            }
+            return;
+        }
+        double yaw, yawOld, pitch = 0;
+        if (e instanceof LivingEntity living) {
+            // Players and mobs: the way the body faces (the head turns on its own).
+            yaw = living.yBodyRot;
+            yawOld = living.yBodyRotO;
+        } else if (e instanceof net.minecraft.world.entity.vehicle.Boat) {
+            yaw = e.getYRot();
+            yawOld = e.yRotO;
+        } else {
+            // Minecarts, arrows and the rest: the way they move; held while they stand still (an arrow that hit).
+            double[] before = history.raw((tick - 1) * TICK_MS);
+            double dx = x - xo, dy = y - yo, dz = z - zo, horizontal = Math.sqrt(dx * dx + dz * dz);
+            boolean projectile = e instanceof net.minecraft.world.entity.projectile.Projectile;
+            yaw = before != null ? before[3] : e.getYRot();
+            pitch = before != null ? before[4] : 0;
+            if (horizontal > 1e-3) {
+                yaw = Math.toDegrees(Math.atan2(-dx, dz));
+            }
+            if (projectile && (horizontal > 1e-3 || Math.abs(dy) > 1e-3)) {
+                pitch = -Math.toDegrees(Math.atan2(dy, horizontal));
+            } else if (!projectile) {
+                pitch = 0;
+            }
+            yawOld = yaw;
+        }
+        if (!history.has(tick - 1)) {
+            history.put(tick - 1, new double[] {xo, yo, zo, yawOld, pitch});
+        }
+        history.put(tick, new double[] {x, y, z, yaw, pitch});
     }
 
     /** Where an entity is right now, eye-level excluded; for look-at and follow shots. */

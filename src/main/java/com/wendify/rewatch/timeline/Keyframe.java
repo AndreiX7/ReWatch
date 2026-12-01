@@ -1,7 +1,6 @@
 package com.wendify.rewatch.timeline;
 
 import java.util.Arrays;
-import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -30,11 +29,11 @@ public final class Keyframe {
     @Nullable
     public Target lookAt;
     /**
-     * When set, {@link #pose}'s position is an offset from this entity's position, so the camera follows it (a chase
-     * or tracking shot). Rotation stays absolute unless {@link #lookAt} is set too.
+     * When set, the camera is stuck to an entity: {@link #pose}'s position is an offset from it (a chase or tracking
+     * shot), and with {@link Attach#turn()} its rotation is relative to the entity's heading too (a mounted camera).
      */
     @Nullable
-    public UUID follow;
+    public Attach attach;
     /** Optional label shown on the timeline. */
     @Nullable
     public String label;
@@ -52,19 +51,19 @@ public final class Keyframe {
         k.shape = shape;
         k.constantSpeed = constantSpeed;
         k.lookAt = lookAt;
-        k.follow = follow;
+        k.attach = attach;
         k.label = label;
         return k;
     }
 
     /** A point or an entity the camera can look at. */
-    public record Target(@Nullable UUID entity, double x, double y, double z) {
+    public record Target(@Nullable java.util.UUID entity, double x, double y, double z) {
         public static Target point(double x, double y, double z) {
             return new Target(null, x, y, z);
         }
 
         /** An entity, with the point as a fallback when the entity cannot be found at that moment. */
-        public static Target entity(UUID entity, double fallbackX, double fallbackY, double fallbackZ) {
+        public static Target entity(java.util.UUID entity, double fallbackX, double fallbackY, double fallbackZ) {
             return new Target(entity, fallbackX, fallbackY, fallbackZ);
         }
     }

@@ -20,6 +20,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 public final class PathRenderer {
     private static double[][] cache;
     private static int cacheVersion = -1;
+    private static long cacheAt;
     private static Timeline cacheTimeline;
 
     private PathRenderer() {
@@ -32,7 +33,13 @@ public final class PathRenderer {
             return;
         }
         EditorState editor = EditorState.get();
-        if (!editor.showPath || editor.isPreviewing()) {
+        if (editor.isPreviewing()) {
+            return;
+        }
+        if (editor.highlight != null) {
+            outline(event, mc, editor.highlight);
+        }
+        if (!editor.showPath) {
             return;
         }
         Timeline t = editor.timeline();
@@ -49,9 +56,13 @@ public final class PathRenderer {
         if (t.keyframes().size() >= 2) {
             long from = t.keyframes().get(0).timeMs;
             long to = t.keyframes().get(t.keyframes().size() - 1).timeMs;
-            if (cache == null || cacheVersion != t.version() || cacheTimeline != t) {
+            // Attached keyframes move with their entities: their part of the path is drawn afresh a few times a second.
+            boolean attached = t.keyframes().stream().anyMatch(k -> k.attach != null);
+            long nowMs = net.minecraft.Util.getMillis();
+            if (cache == null || cacheVersion != t.version() || cacheTimeline != t || (attached && nowMs - cacheAt > 250)) {
+                cacheAt = nowMs;
                 long step = Math.max(10, (to - from) / 2000);
-                cache = editor.evaluator().samplePositions(from, to, step, (id) -> session.locate(id, 1F));
+                cache = editor.evaluator().samplePositions(from, to, step, session.locator(1F));
                 cacheVersion = t.version();
                 cacheTimeline = t;
             }
@@ -71,13 +82,14 @@ public final class PathRenderer {
         for (Keyframe k : t.keyframes()) {
             boolean selected = k.id == editor.selectedId();
             int color = selected ? 0xFFFFFFFF : 0xFFFFC857;
-            gizmo(lines, pose, k.pose, selected ? 0.45 : 0.3, color);
+            CameraPose at = editor.worldPose(k);
+            gizmo(lines, pose, at, selected ? 0.45 : 0.3, color);
             if (k.lookAt != null) {
                 double[] target = k.lookAt.entity() != null ? session.locate(k.lookAt.entity(), 1F) : null;
                 double tx = target != null ? target[0] : k.lookAt.x();
                 double ty = target != null ? target[1] : k.lookAt.y();
                 double tz = target != null ? target[2] : k.lookAt.z();
-                dashed(lines, pose, k.pose.x(), k.pose.y(), k.pose.z(), tx, ty, tz, 0xA0C792EA);
+                dashed(lines, pose, at.x(), at.y(), at.z(), tx, ty, tz, 0xA0C792EA);
             }
         }
 
@@ -89,6 +101,25 @@ public final class PathRenderer {
                 gizmo(lines, pose, p, 0.35, 0xFFFF5A5F);
             }
         }
+        pose.popPose();
+        buffers.endBatch(RenderType.lines());
+    }
+
+    /** A box around the entity hovered in the entity list. */
+    private static void outline(RenderLevelStageEvent event, Minecraft mc, java.util.UUID id) {
+        net.minecraft.world.entity.Entity e = mc.level == null ? null : mc.level.getEntities().get(id);
+        if (e == null) {
+            return;
+        }
+        Vec3 cam = event.getCamera().getPosition();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        Vec3 at = e.getPosition(partial).subtract(e.position());
+        PoseStack pose = event.getPoseStack();
+        pose.pushPose();
+        pose.translate(at.x - cam.x, at.y - cam.y, at.z - cam.z);
+        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        net.minecraft.client.renderer.LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()),
+                e.getBoundingBox().inflate(0.1), 0.78F, 0.57F, 0.92F, 1F);
         pose.popPose();
         buffers.endBatch(RenderType.lines());
     }

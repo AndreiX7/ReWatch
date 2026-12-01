@@ -2,12 +2,15 @@ package com.wendify.rewatch.client.editor;
 
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.ui.Icons;
+import com.wendify.rewatch.client.ui.Segmented;
+import com.wendify.rewatch.client.ui.Toggle;
 import com.wendify.rewatch.client.ui.StudioButton;
 import com.wendify.rewatch.client.ui.StudioMenu;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.client.ui.TextPromptScreen;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.render.DepthOfField;
+import com.wendify.rewatch.timeline.Attach;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Shake;
@@ -71,6 +74,13 @@ public final class EditorScreen extends Screen {
     private EasingMenu easingMenu;
     @Nullable
     private ContextMenu contextMenu;
+    @Nullable
+    private EntityPicker picker;
+    /** Plain text labels in the inspector, drawn after the widgets. */
+    private final List<Label> labels = new ArrayList<>();
+
+    private record Label(int x, int y, Component text) {
+    }
     private int draggingHandle = -1;
     private int curveX = Integer.MIN_VALUE, curveY;
     private static final int CURVE_W = 70, CURVE_H = 34;
@@ -149,6 +159,7 @@ public final class EditorScreen extends Screen {
         clearWidgets();
         fields.clear();
         groups.clear();
+        labels.clear();
         easingMenu = null;
         curveX = Integer.MIN_VALUE;
         builtForSelection = selectionKey();
@@ -487,7 +498,7 @@ public final class EditorScreen extends Screen {
             y += 16;
             smallIcon("rewatch.inspector.use_view", "camera", x, y, half, b -> {
                 editor.beginEdit("Update keyframe");
-                k.pose = session.camera().currentPose();
+                k.pose = editor.storedPose(k.attach, session.camera().currentPose(), k.timeMs);
                 editor.changed();
             }, "rewatch.inspector.use_view.tip");
             smallIcon("rewatch.inspector.go_to", "target", x + half + 2, y, half, b -> goTo(k), "rewatch.inspector.go_to.tip");
@@ -543,28 +554,112 @@ public final class EditorScreen extends Screen {
                 editor.changed();
                 rebuild();
             }, "rewatch.inspector.look_at.tip").selected(k.lookAt != null);
-            small(k.follow == null ? "rewatch.inspector.follow" : "rewatch.inspector.follow.clear", x + half + 2, y, half, b -> {
-                editor.beginEdit("Follow");
-                if (k.follow != null) {
-                    k.follow = null;
-                } else {
-                    Entity e = aimedEntity();
-                    if (e == null) {
-                        flash(Component.translatable("rewatch.inspector.no_entity"));
-                    } else {
-                        k.follow = e.getUUID();
-                    }
-                }
-                editor.changed();
-                rebuild();
-            }, "rewatch.inspector.follow.tip").selected(k.follow != null);
+            small("rewatch.inspector.orbit", x + half + 2, y, half, b -> makeOrbit(k), "rewatch.inspector.orbit.tip");
             y += ROW + 2;
-            small("rewatch.inspector.orbit", x, y, w, b -> makeOrbit(k), "rewatch.inspector.orbit.tip");
+            // Attach: the camera rides along with an entity from this keyframe.
+            Attach at = k.attach;
+            int dw = at == null ? w : w - ROW - 2;
+            add(new StudioButton(x, y, dw, ROW, at == null ? Component.translatable("rewatch.inspector.attach")
+                    : Component.literal(attachName(at)), "attach", StudioButton.Style.NORMAL,
+                    b -> openPicker(k, b.getY())).dropdown().selected(at != null), "rewatch.inspector.attach.tip", null);
+            if (at != null) {
+                add(new StudioButton(x + w - ROW, y, ROW, ROW, Component.empty(), "close", StudioButton.Style.NORMAL, b -> {
+                    editor.beginEdit("Detach");
+                    editor.remount(k, null);
+                    editor.changed();
+                    rebuild();
+                }), "rewatch.inspector.detach.tip", null);
+                y += ROW + 2;
+                Toggle turn = new Toggle(x, y, Component.translatable("rewatch.inspector.attach.turn"), at.turn(), on -> {
+                    editor.beginEdit("Attach turning");
+                    editor.remount(k, k.attach.withTurn(on));
+                    editor.changed();
+                });
+                turn.setTooltip(tip("rewatch.inspector.attach.turn.tip", null));
+                addRenderableWidget(turn);
+                y += 16;
+                Component smooth = Component.translatable("rewatch.inspector.attach.smooth");
+                labels.add(new Label(x, y + 3, smooth));
+                int lw = font.width(smooth) + 6;
+                List<Component> levels = new ArrayList<>();
+                for (int i = 0; i < Attach.SMOOTHING.length; i++) {
+                    levels.add(Component.translatable("rewatch.inspector.attach.smooth." + i));
+                }
+                Segmented seg = new Segmented(x + lw, y, w - lw, 14, levels, smoothingIndex(at.smoothing()), i -> {
+                    editor.beginEdit("Attach smoothing");
+                    editor.remount(k, k.attach.withSmoothing(Attach.SMOOTHING[i]));
+                    editor.changed();
+                });
+                seg.setTooltip(tip("rewatch.inspector.attach.smooth.tip", null));
+                addRenderableWidget(seg);
+                y -= 2;
+            }
             y += ROW + 4;
         } else {
             y += 14;
         }
         delete(x, y, w);
+    }
+
+    private static int smoothingIndex(double smoothing) {
+        int best = 0;
+        for (int i = 1; i < Attach.SMOOTHING.length; i++) {
+            if (Math.abs(Attach.SMOOTHING[i] - smoothing) < Math.abs(Attach.SMOOTHING[best] - smoothing)) {
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** An attached entity's name: as it is now when it is in the world, else as it was when attached. */
+    private String attachName(Attach a) {
+        Entity e = minecraft.level == null ? null : minecraft.level.getEntities().get(a.entity());
+        if (e != null) {
+            return e.getName().getString();
+        }
+        return a.name().isEmpty() ? Component.translatable("rewatch.attach.entity").getString() : a.name();
+    }
+
+    /** Opens the entity list for a keyframe, first going to its time so the list shows what is there then. */
+    private void openPicker(Keyframe k, int buttonY) {
+        if (Math.abs(session.timeMs() - k.timeMs) > 25) {
+            goTo(k);
+        }
+        picker = new EntityPicker(k.id, inspectorX() - EntityPicker.W - 4, buttonY, height, e -> attachTo(k.id, e));
+        picker.refresh(aimedEntity(), session.isSeeking());
+    }
+
+    private void closePicker() {
+        picker = null;
+        editor.highlight = null;
+    }
+
+    /** Attaches the selected keyframe to an entity, keeping where its camera is now. */
+    private void attachTo(int keyframeId, Entity e) {
+        Keyframe k = editor.selected();
+        if (k == null || k.id != keyframeId) {
+            closePicker();
+            return;
+        }
+        if (session.isSeeking() || Math.abs(session.timeMs() - k.timeMs) > 60) {
+            flash(Component.translatable("rewatch.attach.waiting"));
+            return;
+        }
+        // Vehicles and projectiles carry the camera like a mount; players and mobs are followed.
+        boolean turn = e instanceof net.minecraft.world.entity.vehicle.VehicleEntity
+                || e instanceof net.minecraft.world.entity.projectile.Projectile;
+        Attach next = new Attach(e.getUUID(), e.getName().getString(), turn, Attach.DEFAULT_SMOOTHING, null);
+        double[] anchor = session.anchor(e.getUUID(), k.timeMs, next.smoothing());
+        if (anchor == null) {
+            flash(Component.translatable("rewatch.inspector.no_entity"));
+            return;
+        }
+        editor.beginEdit("Attach");
+        editor.remount(k, next.withFallback(anchor));
+        editor.changed();
+        closePicker();
+        flash(Component.translatable("rewatch.attach.done", next.name()));
+        rebuild();
     }
 
     private void buildSpeedInspector(SpeedKey s) {
@@ -682,7 +777,7 @@ public final class EditorScreen extends Screen {
     private void goTo(Keyframe k) {
         editor.stopPreview();
         session.seek(k.timeMs);
-        session.camera().force(k.pose);
+        session.camera().force(editor.worldPose(k));
         session.camera().release();
         session.camera().setRoll(k.pose.roll());
         session.camera().setFov(k.pose.fov());
@@ -983,6 +1078,13 @@ public final class EditorScreen extends Screen {
         for (NumberField f : fields) {
             f.refresh();
         }
+        if (picker != null) {
+            if (editor.selectedId() != picker.keyframeId) {
+                closePicker();
+            } else {
+                picker.refresh(aimedEntity(), session.isSeeking());
+            }
+        }
         if (!ReplaySession.isActive()) {
             onClose();
         }
@@ -1017,10 +1119,15 @@ public final class EditorScreen extends Screen {
 
         // While a menu is open, the buttons under it are not hovered (no tooltips over the menu).
         boolean menuOpen = easingMenu != null || contextMenu != null || showHelp;
-        super.render(g, menuOpen ? -1000 : mouseX, menuOpen ? -1000 : mouseY, partialTick);
+        // With the entity list open, nothing else shows hover or tooltips (it would cover the list).
+        boolean covered = menuOpen || picker != null;
+        super.render(g, covered ? -1000 : mouseX, covered ? -1000 : mouseY, partialTick);
 
         for (NumberField f : fields) {
             f.renderLabel(g);
+        }
+        for (Label l : labels) {
+            g.drawString(font, l.text(), l.x(), l.y(), Theme.TEXT_DIM, false);
         }
         Keyframe k = editor.selected();
         if (k != null && curveX != Integer.MIN_VALUE) {
@@ -1079,6 +1186,16 @@ public final class EditorScreen extends Screen {
         if (easingMenu != null) {
             easingMenu.render(g, mouseX, mouseY);
         }
+        if (picker != null) {
+            picker.render(g, mouseX, mouseY);
+            // Outline what would be picked: the hovered row, else the entity under the mouse in the world.
+            Entity hover = picker.hovered(mouseX, mouseY);
+            if (hover == null && !picker.isOver(mouseX, mouseY) && inWorld(mouseX, mouseY)) {
+                DepthOfField.Pick p = DepthOfField.pick(mouseX / (double) width, mouseY / (double) height);
+                hover = p == null ? null : p.entity();
+            }
+            editor.highlight = hover == null ? null : hover.getUUID();
+        }
         if (contextMenu != null) {
             contextMenu.render(g, mouseX, mouseY);
         }
@@ -1103,8 +1220,8 @@ public final class EditorScreen extends Screen {
             if (k.lookAt != null) {
                 lines.add(Component.translatable("rewatch.tooltip.looks_at").withColor(Theme.MARKER));
             }
-            if (k.follow != null) {
-                lines.add(Component.translatable("rewatch.tooltip.follows").withColor(Theme.MARKER));
+            if (k.attach != null) {
+                lines.add(Component.translatable("rewatch.tooltip.attached", attachName(k.attach)).withColor(Theme.MARKER));
             }
         } else if (h.speedKey() != null) {
             lines.add(Component.literal(formatSpeed(h.speedKey().speed()) + "  @ " + ReplaySession.formatTime(h.speedKey().timeMs())).withColor(Theme.SPEED));
@@ -1233,6 +1350,21 @@ public final class EditorScreen extends Screen {
             showHelp = false;
             return true;
         }
+        if (picker != null) {
+            if (picker.click(mx, my)) {
+                return true;
+            }
+            if (button == 0 && inWorld(mx, my)) {
+                DepthOfField.Pick p = DepthOfField.pick(mx / width, my / height);
+                if (p != null && p.entity() != null) {
+                    attachTo(picker.keyframeId, p.entity());
+                } else {
+                    flash(Component.translatable("rewatch.attach.missed"));
+                }
+                return true;
+            }
+            closePicker();
+        }
         if (contextMenu != null) {
             boolean handled = contextMenu.click(mx, my);
             contextMenu = null;
@@ -1326,6 +1458,10 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        if (picker != null && picker.isOver(mx, my)) {
+            picker.scroll(scrollY);
+            return true;
+        }
         if (easingMenu != null) {
             easingMenu.scroll(scrollY);
             return true;
@@ -1334,6 +1470,11 @@ public final class EditorScreen extends Screen {
             return true;
         }
         return super.mouseScrolled(mx, my, scrollX, scrollY);
+    }
+
+    /** Whether a point is over the picture (not over a panel). */
+    private boolean inWorld(double mx, double my) {
+        return mx < contentRight() && my > TOP_H && my < bottomTop() - 1;
     }
 
     private boolean typing() {
@@ -1362,6 +1503,10 @@ public final class EditorScreen extends Screen {
                 return true;
             }
             return super.keyPressed(key, scan, mods);
+        }
+        if (picker != null && key == GLFW.GLFW_KEY_ESCAPE) {
+            closePicker();
+            return true;
         }
         if (pickingFocusFor != NO_PICK && key == GLFW.GLFW_KEY_ESCAPE) {
             pickingFocusFor = NO_PICK;
@@ -1499,7 +1644,7 @@ public final class EditorScreen extends Screen {
                 copy.curve = k.curve.clone();
                 copy.shape = k.shape;
                 copy.lookAt = k.lookAt;
-                copy.follow = k.follow;
+                copy.attach = k.attach;
                 editor.select(copy.id);
                 editor.changed();
             }
@@ -1575,7 +1720,7 @@ public final class EditorScreen extends Screen {
             menu.add("rewatch.menu.go_to", () -> goTo(k));
             menu.add("rewatch.menu.update", () -> {
                 editor.beginEdit("Update keyframe");
-                k.pose = session.camera().currentPose();
+                k.pose = editor.storedPose(k.attach, session.camera().currentPose(), k.timeMs);
                 editor.changed();
             });
             menu.add("rewatch.menu.delete_keyframe", editor::deleteSelected);
@@ -1596,12 +1741,7 @@ public final class EditorScreen extends Screen {
             menu.add("rewatch.menu.delete_shake", editor::deleteSelected);
         } else {
             menu.add("rewatch.menu.seek_here", () -> session.seek(t));
-            menu.add("rewatch.menu.keyframe_here", () -> {
-                editor.beginEdit("Add keyframe");
-                Keyframe k = editor.timeline().addKeyframe(t, session.camera().currentPose());
-                editor.select(k.id);
-                editor.changed();
-            });
+            menu.add("rewatch.menu.keyframe_here", () -> editor.addKeyframeAt(t, session.camera().currentPose()));
             menu.add("rewatch.menu.lens_here", () -> {
                 session.seek(t);
                 editor.addLensKeyHere();

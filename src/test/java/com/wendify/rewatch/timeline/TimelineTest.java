@@ -120,13 +120,13 @@ class TimelineTest {
     }
 
     @Test
-    void followAddsEntityPosition() {
+    void attachAddsEntityPosition() {
         Timeline t = new Timeline();
         UUID pig = UUID.randomUUID();
         Keyframe a = t.addKeyframe(0, new CameraPose(0, 2, -3, 0, 0, 0, 70));
         Keyframe b = t.addKeyframe(1000, new CameraPose(0, 2, -3, 0, 0, 0, 70));
-        a.follow = pig;
-        b.follow = pig;
+        a.attach = new Attach(pig, "Pig", false, 0, null);
+        b.attach = new Attach(pig, "Pig", false, 0, null);
         t.touch();
         PathEvaluator ev = new PathEvaluator(t);
         CameraPose p = ev.evaluate(500, id -> id.equals(pig) ? new double[] {100, 60, 100} : null);
@@ -169,7 +169,7 @@ class TimelineTest {
         a.shape = Keyframe.PathShape.LINEAR;
         a.constantSpeed = true;
         a.lookAt = Keyframe.Target.entity(UUID.randomUUID(), 1, 2, 3);
-        a.follow = UUID.randomUUID();
+        a.attach = new Attach(UUID.randomUUID(), "Cart", true, 0.35, new double[] {1, 2, 3, 90, 0});
         a.label = "intro";
         t.addKeyframe(900, pose(9, 9));
         t.setSpeedKey(100, 0.25);
@@ -186,7 +186,11 @@ class TimelineTest {
         assertEquals(Keyframe.PathShape.LINEAR, k.shape);
         assertTrue(k.constantSpeed);
         assertEquals(a.lookAt, k.lookAt);
-        assertEquals(a.follow, k.follow);
+        assertEquals(a.attach.entity(), k.attach.entity());
+        assertEquals("Cart", k.attach.name());
+        assertTrue(k.attach.turn());
+        assertEquals(0.35, k.attach.smoothing(), 1e-9);
+        assertEquals(90, k.attach.fallback()[3], 1e-9);
         assertEquals("intro", k.label);
         assertEquals(60, k.pose.fov(), 1e-6);
         assertEquals(0.25, back.speedKeys().getFirst().speed(), 1e-9);
