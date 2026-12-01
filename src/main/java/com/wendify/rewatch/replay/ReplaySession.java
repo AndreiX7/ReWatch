@@ -769,6 +769,10 @@ public final class ReplaySession {
                 double tilt = near != null ? near[4] : own[1];
                 if (e instanceof LivingEntity || e instanceof net.minecraft.world.entity.vehicle.Boat) {
                     heading = e.lerpTargetYRot();
+                } else if (e instanceof net.minecraft.world.entity.projectile.Projectile) {
+                    // Arrows: the way the game draws them.
+                    heading = own[0];
+                    tilt = own[1];
                 } else {
                     // Minecarts, arrows: the way they are moving, as when playing (their own rotation differs).
                     Vec3 v = e.getDeltaMovement();
@@ -784,14 +788,18 @@ public final class ReplaySession {
             }
             return;
         }
-        double yaw, yawOld, pitch = 0;
+        double yaw, yawOld, pitch = 0, pitchOld = 0;
+        // True when the old turn is known exactly (the game keeps it), not worked out.
+        boolean exact = false;
         if (e instanceof LivingEntity living) {
             // Players and mobs: the way the body faces (the head turns on its own).
             yaw = living.yBodyRot;
             yawOld = living.yBodyRotO;
+            exact = true;
         } else if (e instanceof net.minecraft.world.entity.vehicle.Boat) {
             yaw = e.getYRot();
             yawOld = e.yRotO;
+            exact = true;
         } else {
             // Minecarts, arrows and the rest: the way they move; held while they stand still (an arrow that hit).
             double[] before = history.raw((tick - 1) * TICK_MS);
@@ -801,26 +809,31 @@ public final class ReplaySession {
             yaw = before != null ? before[3] : own[0];
             pitch = before != null ? before[4] : own[1];
             if (projectile) {
-                // Arrows and the like: the way they fly. Their position is snapped to the server's now and then,
-                // which would jolt a heading worked out from how far they moved; their velocity does not jump.
-                Vec3 v = e.getDeltaMovement();
-                double speed = Math.sqrt(v.x * v.x + v.z * v.z);
-                if (speed > 1e-3) {
-                    yaw = Math.toDegrees(Math.atan2(-v.x, v.z));
-                }
-                if (speed > 1e-3 || Math.abs(v.y) > 1e-3) {
-                    pitch = -Math.toDegrees(Math.atan2(v.y, speed));
-                }
+                // Arrows and the like: exactly the way the game draws them, so a camera mounted on one holds it still.
+                // (Their position is snapped to the server's now and then, which would jolt a heading worked out from
+                // how far they moved.)
+                yaw = PathEvaluator.wrapDegrees(-e.getYRot());
+                pitch = -e.getXRot();
+                pitchOld = -e.xRotO;
+                yawOld = yaw + PathEvaluator.wrapDegrees(-e.yRotO - yaw);
+                exact = true;
             } else {
                 if (horizontal > 1e-3) {
                     yaw = Math.toDegrees(Math.atan2(-dx, dz));
                 }
                 pitch = 0;
+                yawOld = yaw;
+                pitchOld = pitch;
             }
-            yawOld = yaw;
         }
-        if (!history.has(tick - 1)) {
-            history.put(tick - 1, new double[] {xo, yo, zo, yawOld, pitch});
+        // The game draws the entity moving from its old place and turn to its new ones over this tick. The old place is
+        // not always where it was seen last tick: the recording may have just put it somewhere (a server correction),
+        // so take the old place and turn the game uses, and the camera stays exactly on what is drawn.
+        double[] before = history.raw((tick - 1) * TICK_MS);
+        if (!history.has(tick - 1) || exact) {
+            history.put(tick - 1, new double[] {xo, yo, zo, yawOld, pitchOld});
+        } else if (before != null) {
+            history.put(tick - 1, new double[] {xo, yo, zo, before[3], before[4]});
         }
         history.put(tick, new double[] {x, y, z, yaw, pitch});
     }
