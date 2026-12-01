@@ -3,6 +3,7 @@ package com.wendify.rewatch.client.editor;
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.ui.Icons;
 import com.wendify.rewatch.client.ui.StudioButton;
+import com.wendify.rewatch.client.ui.StudioMenu;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.client.ui.TextPromptScreen;
 import com.wendify.rewatch.replay.ReplaySession;
@@ -498,13 +499,13 @@ public final class EditorScreen extends Screen {
         if (section("motion", "rewatch.inspector.section.motion", x, y, w)) {
             y += 13;
             // Motion into the next keyframe: easing (with its curve), path shape and even speed.
-            add(new StudioButton(x, y, w, ROW, Component.literal("▾ " + k.easing.label()), null, StudioButton.Style.NORMAL,
-                    b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, e -> {
+            add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
+                    b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
                         editor.beginEdit("Change easing");
                         k.easing = e;
                         editor.changed();
                         rebuild();
-                    })), "rewatch.inspector.easing.tip", null);
+                    })).dropdown(), "rewatch.inspector.easing.tip", null);
             y += ROW + 2;
             curveX = x;
             curveY = y;
@@ -591,8 +592,8 @@ public final class EditorScreen extends Screen {
             }
         }, 2));
         y += 16;
-        add(new StudioButton(x, y, w, ROW, Component.literal("▾ " + s.easing().label()), null, StudioButton.Style.NORMAL,
-                b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, e -> {
+        add(new StudioButton(x, y, w, ROW, Component.literal(s.easing().label()), null, StudioButton.Style.NORMAL,
+                b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, s.easing(), e -> {
                     SpeedKey cur = selectedSpeedKey();
                     if (cur != null) {
                         editor.beginEdit("Change speed easing");
@@ -600,7 +601,7 @@ public final class EditorScreen extends Screen {
                         editor.changed();
                     }
                     rebuild();
-                })), "rewatch.inspector.easing.tip", null);
+                })).dropdown(), "rewatch.inspector.easing.tip", null);
         y += ROW + 4;
         delete(x, y, w);
     }
@@ -616,13 +617,13 @@ public final class EditorScreen extends Screen {
             }
         }, 3));
         y += 16;
-        add(new StudioButton(x, y, w, ROW, Component.literal("▾ " + k.easing.label()), null, StudioButton.Style.NORMAL,
-                b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, e -> {
+        add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
+                b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
                     editor.beginEdit("Change easing");
                     k.easing = e;
                     editor.changed();
                     rebuild();
-                })), "rewatch.inspector.track_easing.tip", null);
+                })).dropdown(), "rewatch.inspector.track_easing.tip", null);
         return y + ROW + 4;
     }
 
@@ -1535,6 +1536,7 @@ public final class EditorScreen extends Screen {
                 editor.changed();
             });
         }
+        menu.separator();
         String[][] weathers = {{"rewatch.env.weather.recorded", null}, {"rewatch.env.weather.clear", "clear"},
                 {"rewatch.env.weather.rain", "rain"}, {"rewatch.env.weather.thunder", "thunder"}};
         for (String[] option : weathers) {
@@ -1614,12 +1616,14 @@ public final class EditorScreen extends Screen {
                 editor.selectSpeedKey(s.id());
                 editor.changed();
             });
+            menu.separator();
             menu.add("rewatch.menu.marker_here", () -> {
                 editor.beginEdit("Add marker");
                 editor.timeline().addMarker(new com.wendify.rewatch.timeline.Marker(t, "Marker " + (editor.timeline().markers().size() + 1)));
                 editor.changed();
             });
         }
+        menu.separator();
         menu.add("rewatch.menu.set_in", () -> editor.setIn(t));
         menu.add("rewatch.menu.set_out", () -> editor.setOut(t));
         if (editor.timeline().inMs != null || editor.timeline().outMs != null) {
@@ -1630,15 +1634,12 @@ public final class EditorScreen extends Screen {
         contextMenu = menu;
     }
 
+    /** The editor's pop-up menus: a {@link StudioMenu} whose rows get their icon and shortcut from the label key. */
     private final class ContextMenu {
-        private final List<Component> labels = new ArrayList<>();
-        private final List<Runnable> actions = new ArrayList<>();
-        private int x, y;
-        private int w = 80;
+        private final StudioMenu menu;
 
         ContextMenu(int x, int y) {
-            this.x = x;
-            this.y = y;
+            menu = new StudioMenu(x, y);
         }
 
         void add(String key, Runnable action) {
@@ -1646,60 +1647,68 @@ public final class EditorScreen extends Screen {
         }
 
         void add(String key, boolean checked, Runnable action) {
-            Component c = Component.literal(checked ? "● " : "   ").append(Component.translatable(key));
-            labels.add(c);
-            actions.add(action);
-            w = Math.max(w, font.width(c) + 16);
+            if (key.startsWith("rewatch.menu.delete")) {
+                menu.separator();
+            }
+            StudioMenu.Item item = menu.add(Component.translatable(key), action).checked(checked);
+            switch (key) {
+                case "rewatch.menu.go_to" -> item.icon("eye");
+                case "rewatch.menu.update" -> item.icon("camera", Theme.KEYFRAME);
+                case "rewatch.menu.keyframe_here" -> item.icon("key", Theme.KEYFRAME).shortcut("K");
+                case "rewatch.menu.lens_here", "rewatch.track.lens" -> item.icon("lens", Theme.LENS).shortcut(key.startsWith("rewatch.menu") ? "L" : null);
+                case "rewatch.menu.lens_from_view" -> item.icon("lens", Theme.LENS);
+                case "rewatch.menu.shake_here", "rewatch.track.shake" -> item.icon("shake", Theme.SHAKE).shortcut(key.startsWith("rewatch.menu") ? "H" : null);
+                case "rewatch.menu.speed_here" -> item.icon("speed", Theme.SPEED);
+                case "rewatch.menu.marker_here" -> item.icon("marker", Theme.MARKER);
+                case "rewatch.menu.seek_here" -> item.icon("play");
+                case "rewatch.menu.set_in" -> item.shortcut("I");
+                case "rewatch.menu.set_out" -> item.shortcut("O");
+                case "rewatch.menu.clear_range" -> item.icon("close");
+                case "rewatch.menu.zoom_fit" -> item.shortcut("F");
+                default -> {
+                    if (key.startsWith("rewatch.menu.delete")) {
+                        item.icon("trash").shortcut("Del").danger();
+                    } else if (key.startsWith("rewatch.env.time")) {
+                        item.icon("sun");
+                    }
+                }
+            }
+        }
+
+        void separator() {
+            menu.separator();
         }
 
         void fitTo(int sw, int sh) {
-            int h = labels.size() * 12 + 4;
-            if (x + w > sw) {
-                x = sw - w - 2;
-            }
-            if (y + h > sh) {
-                y = sh - h - 2;
-            }
+            menu.fitTo(sw, sh);
         }
 
         void render(GuiGraphics g, int mx, int my) {
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 400);
-            int h = labels.size() * 12 + 4;
-            Theme.panel(g, x, y, w, h);
-            for (int i = 0; i < labels.size(); i++) {
-                int ry = y + 2 + i * 12;
-                if (mx >= x && mx < x + w && my >= ry && my < ry + 12) {
-                    g.fill(x + 1, ry, x + w - 1, ry + 12, Theme.HOVER);
-                }
-                g.drawString(font, labels.get(i), x + 8, ry + 2, Theme.TEXT, false);
-            }
-            g.pose().popPose();
+            menu.render(g, mx, my);
         }
 
         boolean click(double mx, double my) {
-            for (int i = 0; i < labels.size(); i++) {
-                int ry = y + 2 + i * 12;
-                if (mx >= x && mx < x + w && my >= ry && my < ry + 12) {
-                    actions.get(i).run();
-                    return true;
-                }
-            }
-            return false;
+            return menu.click(mx, my);
         }
     }
 
-    /** A scrollable drop-down list of easings, each with a tiny curve preview. */
+    /** A scrollable drop-down list of easings, each with a tiny curve preview; the current one is ticked. */
     private final class EasingMenu {
         private final int x, y;
         private final Consumer<Easing> onPick;
+        @Nullable
+        private final Easing current;
         private int scroll;
-        private static final int ROW = 13, W = 150;
+        private static final int ROW = 14, W = 150;
 
-        EasingMenu(int x, int y, Consumer<Easing> onPick) {
+        EasingMenu(int x, int y, @Nullable Easing current, Consumer<Easing> onPick) {
             this.x = Math.min(x, EditorScreen.this.width - W - 2);
             this.y = y;
+            this.current = current;
             this.onPick = onPick;
+            if (current != null) {
+                scroll = Math.max(0, Math.min(Easing.values().length - visibleRows(), current.ordinal() - visibleRows() / 2));
+            }
         }
 
         private int visibleRows() {
@@ -1714,23 +1723,39 @@ public final class EditorScreen extends Screen {
             g.pose().pushPose();
             g.pose().translate(0, 0, 400);
             int rows = visibleRows();
-            Theme.panel(g, x, y, W, rows * ROW + 4);
+            int h = rows * ROW + 4;
+            Theme.roundedBox(g, x, y, W, h, Theme.MENU, Theme.PANEL_BORDER);
             Easing[] all = Easing.values();
             for (int i = 0; i < rows && i + scroll < all.length; i++) {
                 Easing e = all[i + scroll];
                 int ry = y + 2 + i * ROW;
-                if (mx >= x && mx < x + W && my >= ry && my < ry + ROW) {
-                    g.fill(x + 1, ry, x + W - 1, ry + ROW, Theme.HOVER);
+                boolean hot = mx >= x && mx < x + W && my >= ry && my < ry + ROW;
+                boolean on = e == current;
+                if (hot) {
+                    Theme.rounded(g, x + 2, ry, W - 6, ROW, Theme.BUTTON_HOVER);
+                } else if (on) {
+                    Theme.rounded(g, x + 2, ry, W - 6, ROW, Theme.SELECTED);
                 }
-                // Tiny curve.
-                int cx = x + 4, cw = 16, ch = 9;
+                // Tiny curve in a dark box.
+                int cx = x + 5, cw = 16, ch = 8;
+                g.fill(cx - 1, ry + 2, cx + cw + 1, ry + ROW - 2, Theme.FIELD);
                 for (int px = 0; px < cw; px++) {
                     double t = px / (double) (cw - 1);
                     double v = e == Easing.SMOOTH ? t * t * (3 - 2 * t) : e.apply(t, new double[] {0.42, 0, 0.58, 1});
                     int py = ry + 2 + ch - (int) Math.round(Math.max(-0.2, Math.min(1.2, v)) * ch);
-                    g.fill(cx + px, py, cx + px + 1, py + 1, Theme.ACCENT);
+                    g.fill(cx + px, py, cx + px + 1, py + 1, on ? Theme.SELECTED_TEXT : Theme.ACCENT);
                 }
-                g.drawString(font, e.label(), x + 26, ry + 3, Theme.TEXT, false);
+                g.drawString(font, e.label(), x + 27, ry + 3, on ? Theme.SELECTED_TEXT : Theme.TEXT, false);
+                if (on) {
+                    Icons.draw(g, "check", x + W - 19, ry + 1, 12, Theme.SELECTED_TEXT);
+                }
+            }
+            // Scroll bar.
+            if (all.length > rows) {
+                int track = h - 4;
+                int bar = Math.max(8, track * rows / all.length);
+                int by = y + 2 + (track - bar) * scroll / (all.length - rows);
+                g.fill(x + W - 3, by, x + W - 2, by + bar, Theme.TEXT_FAINT);
             }
             g.pose().popPose();
         }
@@ -1764,7 +1789,7 @@ public final class EditorScreen extends Screen {
             this.decimals = decimals;
             this.labelX = x;
             this.labelY = y + 3;
-            this.box = new EditBox(font, x + labelW, y, w - labelW, 13, Component.translatable(label));
+            this.box = new com.wendify.rewatch.client.ui.StudioField(font, x + labelW, y, w - labelW, 13, Component.translatable(label));
             box.setMaxLength(16);
             box.setValue(format(getter.getAsDouble()));
             box.setFilter(s -> s.matches("-?[0-9]*[.,]?[0-9]*"));

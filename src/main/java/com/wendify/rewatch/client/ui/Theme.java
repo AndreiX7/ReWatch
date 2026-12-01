@@ -42,6 +42,11 @@ public final class Theme {
     public static final int RECORD = 0xFFFF3B3B;
     public static final int WARNING = 0xFFFFB347;
     public static final int HOVER = 0x24FFFFFF;
+    /** Text fields and the inside of switches. */
+    public static final int FIELD = 0xFF0E1117;
+    public static final int FIELD_BORDER = 0xFF323A47;
+    /** Pop-up menus: a step lighter than panels, and opaque. */
+    public static final int MENU = 0xFF1C2129;
 
     private Theme() {
     }
@@ -63,6 +68,12 @@ public final class Theme {
         g.fill(x + 1, y, x + w - 1, y + h, color);
         g.fill(x, y + 1, x + 1, y + h - 1, color);
         g.fill(x + w - 1, y + 1, x + w, y + h - 1, color);
+    }
+
+    /** A rounded box with a one-pixel border of another colour. */
+    public static void roundedBox(GuiGraphics g, int x, int y, int w, int h, int fill, int border) {
+        rounded(g, x, y, w, h, border);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
     }
 
     /** A diamond of half-size r centred at (cx, cy), the keyframe symbol. */

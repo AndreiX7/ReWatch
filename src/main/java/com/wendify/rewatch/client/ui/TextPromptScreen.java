@@ -2,8 +2,6 @@ package com.wendify.rewatch.client.ui;
 
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -11,10 +9,13 @@ import org.lwjgl.glfw.GLFW;
 
 /** Asks for one line of text (a new name, a marker label). Enter confirms, Escape cancels. */
 public final class TextPromptScreen extends Screen {
+    private static final int W = 240, H = 74;
+
     private final Screen parent;
     private final String initial;
     private final Consumer<String> onDone;
-    private EditBox box;
+    private StudioField box;
+    private int px, py, pw;
 
     public TextPromptScreen(Screen parent, Component title, String initial, Consumer<String> onDone) {
         super(title);
@@ -25,13 +26,20 @@ public final class TextPromptScreen extends Screen {
 
     @Override
     protected void init() {
-        box = new EditBox(font, width / 2 - 120, height / 2 - 10, 240, 20, title);
+        pw = Math.min(W, width - 16);
+        px = (width - pw) / 2;
+        py = (height - H) / 2;
+        String value = box == null ? initial : box.getValue();
+        box = new StudioField(font, px + 10, py + 24, pw - 20, 18, title);
         box.setMaxLength(120);
-        box.setValue(initial);
+        box.setValue(value);
         addRenderableWidget(box);
         setInitialFocus(box);
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> confirm()).bounds(width / 2 - 120, height / 2 + 20, 116, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> onClose()).bounds(width / 2 + 4, height / 2 + 20, 116, 20).build());
+        int bw = (pw - 24) / 2;
+        addRenderableWidget(new StudioButton(px + 10, py + H - 26, bw, 16, CommonComponents.GUI_CANCEL, null,
+                StudioButton.Style.NORMAL, b -> onClose()));
+        addRenderableWidget(new StudioButton(px + pw - 10 - bw, py + H - 26, bw, 16, CommonComponents.GUI_DONE, "check",
+                StudioButton.Style.ACCENT, b -> confirm()));
     }
 
     private void confirm() {
@@ -53,9 +61,11 @@ public final class TextPromptScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 30, 0xFFFFFF);
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
+        Theme.roundedBox(g, px, py, pw, H, Theme.PANEL | 0xFF000000, Theme.PANEL_BORDER);
+        Icons.draw(g, "edit", px + 9, py + 6, 12, Theme.ACCENT);
+        g.drawString(font, title, px + 25, py + 8, Theme.TEXT, false);
     }
 
     @Override

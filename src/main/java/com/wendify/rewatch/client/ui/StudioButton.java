@@ -30,6 +30,7 @@ public class StudioButton extends Button {
     @Nullable
     private String icon;
     private boolean selected;
+    private boolean dropdown;
 
     public StudioButton(int x, int y, int w, int h, Component message, @Nullable String icon, Style style, OnPress onPress) {
         super(x, y, w, h, message, onPress, DEFAULT_NARRATION);
@@ -44,6 +45,12 @@ public class StudioButton extends Button {
 
     public boolean isSelected() {
         return selected;
+    }
+
+    /** Shows a chevron at the right and puts the text on the left: the button opens a list. */
+    public StudioButton dropdown() {
+        this.dropdown = true;
+        return this;
     }
 
     public void setIcon(@Nullable String icon) {
@@ -97,6 +104,15 @@ public class StudioButton extends Button {
         if (icon != null) {
             Icons.draw(g, icon, x + 3, y + (h - iconSize) / 2, iconSize, fg);
             left += iconSize + 3;
+        }
+        if (dropdown) {
+            int right = x + w - 14;
+            Icons.draw(g, "chevron_down", right + 1, y + (h - 12) / 2, 12, Theme.TEXT_DIM);
+            int textLeft = icon != null ? left : x + 6;
+            g.enableScissor(textLeft, y, right, y + h);
+            g.drawString(font, text, textLeft, (2 * y + h - 9) / 2 + 1, fg, false);
+            g.disableScissor();
+            return;
         }
         // Minecraft's own label drawing: centred, and scrolling when it does not fit.
         AbstractWidget.renderScrollingString(g, font, text, left, y, x + w - 4, y + h, fg | 0xFF000000);
