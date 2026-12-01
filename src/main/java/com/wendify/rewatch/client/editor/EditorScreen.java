@@ -7,6 +7,7 @@ import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.render.DepthOfField;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Focus;
+import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Easing;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.SpeedKey;
@@ -434,6 +435,7 @@ public final class EditorScreen extends Screen {
             k.focus = f;
             editor.changed();
         }, k.id, k);
+        y = buildShakeRows(x, y, w, k);
         small("rewatch.inspector.orbit", x, y, half, b -> makeOrbit(k), "rewatch.inspector.orbit.tip");
         Button delete = small("rewatch.inspector.delete", x + half + 2, y, half, b -> {
             editor.deleteSelected();
@@ -567,6 +569,42 @@ public final class EditorScreen extends Screen {
             set.accept((f == null ? Focus.manual(startingFocusDistance()) : f).withFStop((float) v));
         }, 1));
         return y + 15;
+    }
+
+    // ------------------------------------------------------------------ shake
+
+    /** Camera shake: style (off, handheld, walking, impact) and strength, then whether the camera also moves. */
+    private int buildShakeRows(int x, int y, int w, Keyframe k) {
+        int half = (w - 2) / 2;
+        String style = k.shake == null ? "off" : k.shake.style().id();
+        small("rewatch.inspector.shake." + style, x, y, half, b -> {
+            Shake now = k.shake;
+            editor.beginEdit("Edit shake");
+            k.shake = now == null ? Shake.handheld() : switch (now.style()) {
+                case HANDHELD -> now.withStyle(Shake.Style.WALKING);
+                case WALKING -> now.withStyle(Shake.Style.IMPACT);
+                case IMPACT -> null;
+            };
+            editor.changed();
+            rebuild();
+        }, "rewatch.inspector.shake.tip");
+        fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.shake_amount", 14, () ->
+                k.shake == null ? 0 : k.shake.amount() * 100, v -> {
+            editor.beginEdit("Edit shake");
+            k.shake = (k.shake == null ? Shake.handheld() : k.shake).withAmount(v / 100);
+            editor.changed();
+        }, 0));
+        y += ROW + 2;
+        if (k.shake != null) {
+            small(k.shake.move() ? "rewatch.inspector.shake_move.on" : "rewatch.inspector.shake_move.off", x, y, w, b -> {
+                editor.beginEdit("Edit shake");
+                k.shake = k.shake.withMove(!k.shake.move());
+                editor.changed();
+                rebuild();
+            }, "rewatch.inspector.shake_move.tip");
+            y += ROW + 2;
+        }
+        return y;
     }
 
     /** Where focus starts when it is turned on: the free camera's focus, else what is in the middle of the view. */

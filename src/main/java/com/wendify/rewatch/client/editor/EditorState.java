@@ -178,6 +178,16 @@ public final class EditorState {
         beginEdit(existing != null ? "Update keyframe" : "Add keyframe");
         Keyframe k = timeline().addKeyframe(t, pose);
         k.focus = session.camera().focus();
+        if (existing == null) {
+            // Lasting shake carries on into a new keyframe; a jolt does not repeat.
+            com.wendify.rewatch.timeline.Shake inherited = null;
+            for (Keyframe o : timeline().keyframes()) {
+                if (o.timeMs < t && (o.shake == null || o.shake.style() != com.wendify.rewatch.timeline.Shake.Style.IMPACT)) {
+                    inherited = o.shake;
+                }
+            }
+            k.shake = inherited;
+        }
         selectedKeyframe = k.id;
         changed();
         return k;

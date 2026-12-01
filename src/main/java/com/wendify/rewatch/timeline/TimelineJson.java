@@ -126,6 +126,13 @@ public final class TimelineJson {
                 }
                 j.add("focus", f);
             }
+            if (k.shake != null) {
+                JsonObject s = new JsonObject();
+                s.addProperty("style", k.shake.style().id());
+                s.addProperty("amount", k.shake.amount());
+                s.addProperty("move", k.shake.move());
+                j.add("shake", s);
+            }
             if (k.label != null) {
                 j.addProperty("label", k.label);
             }
@@ -204,6 +211,12 @@ public final class TimelineJson {
                             f.has("distance") ? f.get("distance").getAsDouble() : Focus.DEFAULT_DISTANCE,
                             f.has("fStop") ? f.get("fStop").getAsFloat() : Focus.DEFAULT_F_STOP,
                             f.has("target") ? UUID.fromString(f.get("target").getAsString()) : null);
+                }
+                if (j.has("shake")) {
+                    JsonObject s = j.getAsJsonObject("shake");
+                    k.shake = new Shake(Shake.Style.byId(s.has("style") ? s.get("style").getAsString() : "handheld"),
+                            s.has("amount") ? s.get("amount").getAsDouble() : Shake.DEFAULT_AMOUNT,
+                            s.has("move") && s.get("move").getAsBoolean());
                 }
                 if (j.has("label")) {
                     k.label = j.get("label").getAsString();

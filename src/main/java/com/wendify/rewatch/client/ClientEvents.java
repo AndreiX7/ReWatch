@@ -494,6 +494,9 @@ public final class ClientEvents {
         if (editor.isPreviewing()) {
             double renderTime = session.timeMs() - 50 + partial * 50;
             CameraPose pose = editor.poseAt(renderTime, partial);
+            if (pose != null) {
+                pose = com.wendify.rewatch.timeline.Shake.along(editor.timeline().keyframes(), renderTime).apply(pose);
+            }
             session.camera().force(pose);
             DepthOfField.setFrameLens(pose == null ? Lens.SHARP
                     : DepthOfField.lensAlong(editor.timeline(), renderTime, pose, session, partial));

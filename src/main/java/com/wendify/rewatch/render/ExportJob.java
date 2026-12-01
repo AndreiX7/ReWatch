@@ -372,6 +372,11 @@ public final class ExportJob {
         if (pose == null) {
             return;
         }
+        if (stitcher == null && hasPath) {
+            // Camera shake (not in 360° videos, where it would make viewers feel sick).
+            pose = com.wendify.rewatch.timeline.Shake.along(evaluator.timeline().keyframes(),
+                    phase == Phase.RENDERING ? targetMs : timeMap.startMs()).apply(pose);
+        }
         if (stitcher != null) {
             renderedFace = phase == Phase.RENDERING ? subIndex % faces : 0;
             pose = cubeView(pose, renderedFace);

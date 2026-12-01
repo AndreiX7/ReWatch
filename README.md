@@ -27,6 +27,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
 - **Look at** or **follow** a player or mob, and an **orbit** button that circles one.
 - Focus and aperture are keyframed too, so focus pulls (from a player to the background, say) blend smoothly.
+- **Camera shake**, keyframed: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keyframes so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
 - Several timelines (cameras) per recording, each with its own export range.
 - Time of day and weather can be changed per timeline.
@@ -39,7 +40,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
 - **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
 - **Depth of field** is rendered with more samples for the video than in the editor.
-- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll (zoom and focus do not apply).
+- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll (zoom, focus and shake do not apply).
 - While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
 
 ## Installing

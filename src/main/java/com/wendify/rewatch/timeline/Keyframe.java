@@ -38,6 +38,9 @@ public final class Keyframe {
     /** Depth of field at this keyframe; null keeps everything sharp. */
     @Nullable
     public Focus focus;
+    /** Camera shake from this keyframe on; null keeps the camera steady. */
+    @Nullable
+    public Shake shake;
     /** Optional label shown on the timeline. */
     @Nullable
     public String label;
@@ -57,6 +60,7 @@ public final class Keyframe {
         k.lookAt = lookAt;
         k.follow = follow;
         k.focus = focus;
+        k.shake = shake;
         k.label = label;
         return k;
     }
