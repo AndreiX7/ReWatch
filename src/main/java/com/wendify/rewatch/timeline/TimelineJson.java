@@ -103,6 +103,9 @@ public final class TimelineJson {
             if (k.constantSpeed) {
                 j.addProperty("constantSpeed", true);
             }
+            if (k.keepSubject) {
+                j.addProperty("keepSubject", true);
+            }
             if (k.lookAt != null) {
                 JsonObject l = new JsonObject();
                 if (k.lookAt.entity() != null) {
@@ -215,6 +218,7 @@ public final class TimelineJson {
                     k.shape = Keyframe.PathShape.LINEAR;
                 }
                 k.constantSpeed = j.has("constantSpeed") && j.get("constantSpeed").getAsBoolean();
+                k.keepSubject = j.has("keepSubject") && j.get("keepSubject").getAsBoolean();
                 if (j.has("lookAt")) {
                     JsonObject l = j.getAsJsonObject("lookAt");
                     UUID entity = l.has("entity") ? UUID.fromString(l.get("entity").getAsString()) : null;

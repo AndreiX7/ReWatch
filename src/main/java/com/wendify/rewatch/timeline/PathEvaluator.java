@@ -97,7 +97,71 @@ public final class PathEvaluator {
             }
         }
         applyLookAt(v, a, b, e, locator);
+        if (b.keepSubject) {
+            double[] from = resolveChannels(a, values[i], times[i], locator);
+            double[] to = resolveChannels(b, values[i + 1], times[i + 1], locator);
+            double[] subject = subject(a, b, from, locator);
+            double ka = size(from, subject), kb = size(to, subject), d = distance(v, subject);
+            if (ka > 0 && kb > 0 && d > 1e-3) {
+                // Dolly zoom: the zoom follows the distance so the subject's size on screen moves smoothly from the
+                // first keyframe's to the second's (the same size when the second was matched to the first).
+                double k = ka + (kb - ka) * e;
+                v[FOV] = Math.toDegrees(2 * Math.atan(k / d));
+            }
+        }
         return toPose(v);
+    }
+
+    /**
+     * The field of view a keyframe needs so its subject is the size it was at the keyframe before (for turning on
+     * "keep subject size"); its own field of view when there is no keyframe before.
+     */
+    public double matchedFov(Keyframe b, @Nullable EntityLocator locator) {
+        refresh();
+        List<Keyframe> keys = timeline.keyframes();
+        int j = keys.indexOf(b);
+        if (j <= 0) {
+            return b.pose.fov();
+        }
+        Keyframe a = keys.get(j - 1);
+        double[] from = resolveChannels(a, values[j - 1], times[j - 1], locator);
+        double[] to = resolveChannels(b, values[j], times[j], locator);
+        double[] subject = subject(a, b, from, locator);
+        double ka = size(from, subject), d = distance(to, subject);
+        if (ka <= 0 || d < 1e-3) {
+            return b.pose.fov();
+        }
+        return FocalLength.clampFov(Math.toDegrees(2 * Math.atan(ka / d)));
+    }
+
+    /**
+     * What a dolly zoom keeps the size of: the point looked at (the second keyframe's target, else the first's), else
+     * the point the first keyframe is focused on, straight ahead of it.
+     */
+    private double[] subject(Keyframe a, Keyframe b, double[] from, @Nullable EntityLocator locator) {
+        Keyframe.Target target = b.lookAt != null ? b.lookAt : a.lookAt;
+        if (target != null) {
+            return targetPosition(target, locator);
+        }
+        TrackKey<Focus> focus = timeline.lens().before(a.timeMs);
+        double dist = focus != null && focus.value.distance() > 0.1 ? focus.value.distance() : DEFAULT_SUBJECT_DISTANCE;
+        double yaw = Math.toRadians(from[YAW]), pitch = Math.toRadians(from[PITCH]);
+        return new double[] {
+                from[X] - Math.sin(yaw) * Math.cos(pitch) * dist,
+                from[Y] - Math.sin(pitch) * dist,
+                from[Z] + Math.cos(yaw) * Math.cos(pitch) * dist};
+    }
+
+    private static final double DEFAULT_SUBJECT_DISTANCE = 8;
+
+    /** Half the height the frame covers at the subject's distance: the subject's size on screen goes as 1 / this. */
+    private static double size(double[] v, double[] subject) {
+        return distance(v, subject) * Math.tan(Math.toRadians(v[FOV]) / 2);
+    }
+
+    private static double distance(double[] v, double[] p) {
+        double dx = p[0] - v[X], dy = p[1] - v[Y], dz = p[2] - v[Z];
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /** Positions along the path from one time to another, for drawing it; one sample per step. */
@@ -251,13 +315,18 @@ public final class PathEvaluator {
     }
 
     private CameraPose resolve(Keyframe k, double[] v, double timeMs, @Nullable EntityLocator locator) {
+        return toPose(resolveChannels(k, v, timeMs, locator));
+    }
+
+    /** A keyframe's channels in the world, turned towards its target when it has one. */
+    private static double[] resolveChannels(Keyframe k, double[] v, double timeMs, @Nullable EntityLocator locator) {
         double[] out = world(v, k, timeMs, locator);
         if (k.lookAt != null) {
             float[] rot = lookRotation(out, targetPosition(k.lookAt, locator));
             out[YAW] = rot[0];
             out[PITCH] = rot[1];
         }
-        return toPose(out);
+        return out;
     }
 
     private static CameraPose toPose(double[] v) {

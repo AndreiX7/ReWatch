@@ -13,6 +13,7 @@ import com.wendify.rewatch.render.DepthOfField;
 import com.wendify.rewatch.timeline.Attach;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Focus;
+import com.wendify.rewatch.timeline.FocalLength;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Easing;
 import com.wendify.rewatch.timeline.Keyframe;
@@ -160,6 +161,7 @@ public final class EditorScreen extends Screen {
         fields.clear();
         groups.clear();
         labels.clear();
+        lensField = null;
         easingMenu = null;
         curveX = Integer.MIN_VALUE;
         builtForSelection = selectionKey();
@@ -464,6 +466,14 @@ public final class EditorScreen extends Screen {
         inspectorTitleColor = color;
     }
 
+    private CameraPose withFov(Keyframe k, double fov) {
+        return rot(k, k.pose.yaw(), k.pose.pitch(), k.pose.roll(), (float) fov);
+    }
+
+    /** The keyframe's lens field, which also zooms with the mouse wheel. */
+    @Nullable
+    private NumberField lensField;
+
     private CameraPose rot(Keyframe k, float yaw, float pitch, float roll, float fov) {
         return new CameraPose(k.pose.x(), k.pose.y(), k.pose.z(), yaw, pitch, roll, fov);
     }
@@ -493,8 +503,25 @@ public final class EditorScreen extends Screen {
             fields.add(new NumberField(x, y, half, "rewatch.inspector.yaw", 26, () -> k.pose.yaw(), v -> setPose(k, rot(k, (float) v, k.pose.pitch(), k.pose.roll(), k.pose.fov())), 1));
             fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.pitch", 26, () -> k.pose.pitch(), v -> setPose(k, rot(k, k.pose.yaw(), (float) Math.max(-90, Math.min(90, v)), k.pose.roll(), k.pose.fov())), 1));
             y += 15;
+            // Zoom as a lens in mm (full frame), with the same value as a field of view beside it.
+            lensField = new NumberField(x, y, half, "rewatch.inspector.lens_mm", 26, () -> FocalLength.fromFov(k.pose.fov()),
+                    v -> setPose(k, withFov(k, FocalLength.toFov(v))), 1);
+            fields.add(lensField);
+            fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.fov", 26, () -> k.pose.fov(),
+                    v -> setPose(k, withFov(k, FocalLength.clampFov(v))), 1).dim());
+            y += 15;
+            int presets = FocalLength.PRESETS.length;
+            double mm = FocalLength.fromFov(k.pose.fov());
+            for (int i = 0; i < presets; i++) {
+                int lens = FocalLength.PRESETS[i];
+                int bx = x + (w + 2) * i / presets, bw = x + (w + 2) * (i + 1) / presets - 2 - bx;
+                add(new StudioButton(bx, y, bw, 13, Component.literal(String.valueOf(lens)), null, StudioButton.Style.NORMAL, b -> {
+                    setPose(k, withFov(k, FocalLength.toFov(lens)));
+                    rebuild();
+                }).selected(Math.abs(mm - lens) < 0.5), "rewatch.inspector.lens_preset.tip", null);
+            }
+            y += 15;
             fields.add(new NumberField(x, y, half, "rewatch.inspector.roll", 26, () -> k.pose.roll(), v -> setPose(k, rot(k, k.pose.yaw(), k.pose.pitch(), (float) v, k.pose.fov())), 1));
-            fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.fov", 26, () -> k.pose.fov(), v -> setPose(k, rot(k, k.pose.yaw(), k.pose.pitch(), k.pose.roll(), (float) Math.max(1, Math.min(170, v)))), 1));
             y += 16;
             smallIcon("rewatch.inspector.use_view", "camera", x, y, half, b -> {
                 editor.beginEdit("Update keyframe");
@@ -535,6 +562,24 @@ public final class EditorScreen extends Screen {
                 rebuild();
             }, "rewatch.inspector.constant.tip").selected(k.constantSpeed);
             y += Math.max(CURVE_H, ROW * 2 + 2) + 4;
+            // Dolly zoom into this keyframe.
+            boolean first = editor.timeline().keyframes().indexOf(k) <= 0;
+            Toggle keep = new Toggle(x, y - 2, Component.translatable("rewatch.inspector.keep_subject"), k.keepSubject, on -> {
+                editor.beginEdit("Keep subject size");
+                k.keepSubject = on;
+                if (on) {
+                    double fov = editor.evaluator().matchedFov(k, session.locator(1F));
+                    k.pose = withFov(k, fov);
+                    flash(Component.translatable("rewatch.inspector.keep_subject.done",
+                            String.format(Locale.ROOT, "%.0f", FocalLength.fromFov(fov))));
+                }
+                editor.changed();
+                rebuild();
+            });
+            keep.active = !first || k.keepSubject;
+            keep.setTooltip(tip(first ? "rewatch.inspector.keep_subject.first" : "rewatch.inspector.keep_subject.tip", null));
+            addRenderableWidget(keep);
+            y += 16;
         } else {
             y += 14;
         }
@@ -1460,6 +1505,13 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        Keyframe sel = editor.selected();
+        if (lensField != null && sel != null && lensField.box.isMouseOver(mx, my) && scrollY != 0) {
+            double mm = FocalLength.fromFov(sel.pose.fov()) * Math.pow(1.1, Math.signum(scrollY));
+            setPose(sel, withFov(sel, FocalLength.toFov(mm)));
+            rebuild();
+            return true;
+        }
         if (picker != null && picker.isOver(mx, my)) {
             picker.scroll(scrollY);
             return true;
@@ -1923,6 +1975,14 @@ public final class EditorScreen extends Screen {
         private final int decimals;
 
         private final int labelX, labelY;
+        private boolean dim;
+
+        /** Drawn fainter: a secondary way to edit a value shown beside its main field. */
+        NumberField dim() {
+            dim = true;
+            box.setTextColor(Theme.TEXT_DIM);
+            return this;
+        }
 
         NumberField(int x, int y, int w, String label, int labelW, DoubleSupplier getter, DoubleConsumer setter, int decimals) {
             this.label = label;
@@ -1963,7 +2023,7 @@ public final class EditorScreen extends Screen {
 
         void renderLabel(GuiGraphics g) {
             Component c = label.contains(".") ? Component.translatable(label) : Component.literal(label);
-            g.drawString(font, c, labelX, labelY, Theme.TEXT_DIM, false);
+            g.drawString(font, c, labelX, labelY, dim ? Theme.TEXT_FAINT : Theme.TEXT_DIM, false);
         }
     }
 

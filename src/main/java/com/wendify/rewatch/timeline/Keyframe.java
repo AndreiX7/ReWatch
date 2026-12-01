@@ -34,6 +34,12 @@ public final class Keyframe {
      */
     @Nullable
     public Attach attach;
+    /**
+     * Dolly zoom into this keyframe: on the way from the keyframe before, the zoom follows the distance to the subject
+     * (the look-at target, else the focus point) so the subject's size on screen stays put while the background
+     * stretches or squeezes.
+     */
+    public boolean keepSubject;
     /** Optional label shown on the timeline. */
     @Nullable
     public String label;
@@ -52,6 +58,7 @@ public final class Keyframe {
         k.constantSpeed = constantSpeed;
         k.lookAt = lookAt;
         k.attach = attach;
+        k.keepSubject = keepSubject;
         k.label = label;
         return k;
     }
