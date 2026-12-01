@@ -2,6 +2,8 @@ package com.wendify.rewatch.timeline;
 
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 
 /**
  * A keyframe stuck to an entity: a player, mob, minecart, boat or arrow. The keyframe's position is then an offset from
@@ -58,8 +60,39 @@ public record Attach(UUID entity, String name, boolean turn, double smoothing, @
         v[0] = anchor[0] + w[0];
         v[1] = anchor[1] + w[1];
         v[2] = anchor[2] + w[2];
-        v[3] += anchor[3];
-        v[4] = Math.max(-90, Math.min(90, v[4] + anchor[4]));
+        // The camera's direction turns with the entity as one rotation, so a camera looking back or to the side of a
+        // diving arrow tilts the right way (adding the pitches only works for a camera looking forward).
+        double roll = v.length > 5 ? v[5] : 0;
+        double[] ypr = angles(new Quaterniond(frame(anchor[3], anchor[4])).mul(camera(v[3], v[4], roll)));
+        // Keep the yaw near the stored one plus the entity's heading, so blends between keys do not spin around.
+        v[3] = v[3] + anchor[3] + PathEvaluator.wrapDegrees(ypr[0] - (v[3] + anchor[3]));
+        v[4] = ypr[1];
+        if (v.length > 5) {
+            v[5] = ypr[2];
+        }
+    }
+
+    /** Minecraft's camera rotation for a yaw, pitch and roll (see {@code Camera.setRotation}). */
+    static Quaterniond camera(double yaw, double pitch, double roll) {
+        return new Quaterniond().rotationYXZ(Math.PI - Math.toRadians(yaw), -Math.toRadians(pitch), -Math.toRadians(roll));
+    }
+
+    /** The entity's frame (as {@link #rotate} turns offsets): a camera at its yaw and pitch, turned to face forward. */
+    static Quaterniond frame(double yaw, double pitch) {
+        return camera(yaw, pitch, 0).rotateY(Math.PI);
+    }
+
+    /** A camera rotation back to Minecraft's yaw, pitch and roll, in degrees. */
+    static double[] angles(Quaterniond q) {
+        Vector3d f = q.transform(new Vector3d(0, 0, -1));
+        Vector3d up = q.transform(new Vector3d(0, 1, 0));
+        double yaw = Math.toDegrees(Math.atan2(-f.x, f.z));
+        double pitch = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, -f.y))));
+        Quaterniond level = camera(yaw, pitch, 0);
+        Vector3d up0 = level.transform(new Vector3d(0, 1, 0));
+        Vector3d right0 = level.transform(new Vector3d(1, 0, 0));
+        double roll = Math.toDegrees(Math.atan2(up.dot(right0), up.dot(up0)));
+        return new double[] {yaw, pitch, roll};
     }
 
     /** The opposite of {@link #toWorld}: a world camera pose as an offset from the anchor. */
@@ -69,8 +102,9 @@ public record Attach(UUID entity, String name, boolean turn, double smoothing, @
             return new CameraPose(dx, dy, dz, world.yaw(), world.pitch(), world.roll(), world.fov());
         }
         double[] l = unrotate(anchor[3], anchor[4], dx, dy, dz);
-        return new CameraPose(l[0], l[1], l[2], (float) PathEvaluator.wrapDegrees(world.yaw() - anchor[3]),
-                (float) (world.pitch() - anchor[4]), world.roll(), world.fov());
+        double[] ypr = angles(frame(anchor[3], anchor[4]).conjugate().mul(camera(world.yaw(), world.pitch(), world.roll())));
+        return new CameraPose(l[0], l[1], l[2], (float) PathEvaluator.wrapDegrees(ypr[0]), (float) ypr[1], (float) ypr[2],
+                world.fov());
     }
 
     /**

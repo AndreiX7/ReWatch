@@ -221,9 +221,9 @@ public final class EditorState {
         if (anchor == null) {
             return k.pose;
         }
-        double[] v = {k.pose.x(), k.pose.y(), k.pose.z(), k.pose.yaw(), k.pose.pitch()};
+        double[] v = {k.pose.x(), k.pose.y(), k.pose.z(), k.pose.yaw(), k.pose.pitch(), k.pose.roll()};
         Attach.toWorld(anchor, k.attach.turn(), v);
-        return new CameraPose(v[0], v[1], v[2], (float) PathEvaluator.wrapDegrees(v[3]), (float) v[4], k.pose.roll(), k.pose.fov());
+        return new CameraPose(v[0], v[1], v[2], (float) PathEvaluator.wrapDegrees(v[3]), (float) v[4], (float) v[5], k.pose.fov());
     }
 
     /** A camera pose in the world as a keyframe at that time stores it: an offset from its entity when attached. */

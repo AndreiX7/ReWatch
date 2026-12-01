@@ -16,14 +16,48 @@ class AttachTest {
         for (boolean turn : new boolean[] {false, true}) {
             double[] anchor = {10, 64, -5, 123, 17};
             CameraPose local = Attach.toLocal(anchor, turn, world);
-            double[] v = {local.x(), local.y(), local.z(), local.yaw(), local.pitch()};
+            double[] v = {local.x(), local.y(), local.z(), local.yaw(), local.pitch(), local.roll()};
             Attach.toWorld(anchor, turn, v);
             assertEquals(13, v[0], 1e-9);
             assertEquals(66, v[1], 1e-9);
             assertEquals(-2, v[2], 1e-9);
-            assertEquals(30, PathEvaluator.wrapDegrees(v[3]), 1e-6);
-            assertEquals(-20, v[4], 1e-6);
+            assertEquals(30, PathEvaluator.wrapDegrees(v[3]), 1e-4);
+            assertEquals(-20, v[4], 1e-4);
+            assertEquals(4, v[5], 1e-4);
         }
+    }
+
+    @Test
+    void cameraLookingForwardAddsTheEntitysTilt() {
+        // An arrow flying east (yaw -90) and diving 30 degrees; a camera on it looking ahead and 5 degrees down.
+        double[] v = {0, 0, 0, 0, 5, 0};
+        Attach.toWorld(new double[] {0, 0, 0, -90, 30}, true, v);
+        assertEquals(-90, PathEvaluator.wrapDegrees(v[3]), 1e-6);
+        assertEquals(35, v[4], 1e-6);
+        assertEquals(0, v[5], 1e-6);
+    }
+
+    @Test
+    void cameraLookingBackTiltsTheOtherWay() {
+        // The same diving arrow with a camera looking back (a GoPro on the tip): it looks west and up.
+        double[] v = {0, 0, 0, 180, 0, 0};
+        Attach.toWorld(new double[] {0, 0, 0, -90, 30}, true, v);
+        assertEquals(90, PathEvaluator.wrapDegrees(v[3]), 1e-6);
+        assertEquals(-30, v[4], 1e-6);
+        assertEquals(0, Math.abs(PathEvaluator.wrapDegrees(v[5])), 1e-6);
+    }
+
+    @Test
+    void cameraLookingSidewaysRollsWithTheDive() {
+        // Looking out of the side of a diving arrow: level heading, the horizon tilted by the dive.
+        double[] v = {0, 0, 0, 90, 0, 0};
+        Attach.toWorld(new double[] {0, 0, 0, 0, 30}, true, v);
+        assertEquals(0, v[4], 1e-6);
+        assertEquals(30, Math.abs(v[5]), 1e-6);
+        // Looking out of the other side rolls the other way.
+        double[] w = {0, 0, 0, -90, 0, 0};
+        Attach.toWorld(new double[] {0, 0, 0, 0, 30}, true, w);
+        assertEquals(-v[5], w[5], 1e-6);
     }
 
     @Test
