@@ -696,8 +696,9 @@ public final class ReplaySession {
             // the recording has them as they tick, so take that place. What playing recorded is never replaced.
             if (!history.has(tick)) {
                 double[] near = history.raw(tick * TICK_MS);
-                double heading = near != null ? near[3] : e.lerpTargetYRot();
-                double tilt = near != null ? near[4] : 0;
+                double[] own = ownHeading(e);
+                double heading = near != null ? near[3] : own[0];
+                double tilt = near != null ? near[4] : own[1];
                 if (e instanceof LivingEntity || e instanceof net.minecraft.world.entity.vehicle.Boat) {
                     heading = e.lerpTargetYRot();
                 } else {
@@ -728,8 +729,9 @@ public final class ReplaySession {
             double[] before = history.raw((tick - 1) * TICK_MS);
             double dx = x - xo, dy = y - yo, dz = z - zo, horizontal = Math.sqrt(dx * dx + dz * dz);
             boolean projectile = e instanceof net.minecraft.world.entity.projectile.Projectile;
-            yaw = before != null ? before[3] : e.getYRot();
-            pitch = before != null ? before[4] : 0;
+            double[] own = ownHeading(e);
+            yaw = before != null ? before[3] : own[0];
+            pitch = before != null ? before[4] : own[1];
             if (horizontal > 1e-3) {
                 yaw = Math.toDegrees(Math.atan2(-dx, dz));
             }
@@ -744,6 +746,18 @@ public final class ReplaySession {
             history.put(tick - 1, new double[] {xo, yo, zo, yawOld, pitch});
         }
         history.put(tick, new double[] {x, y, z, yaw, pitch});
+    }
+
+    /**
+     * The way an entity faces by its own rotation, as {heading, tilt} in the camera's terms: for when it is not moving
+     * (paused, or an arrow that has hit). Arrows and other projectiles keep their rotation the other way round from
+     * everything else: their yaw is measured the opposite way and their pitch is up-positive.
+     */
+    static double[] ownHeading(Entity e) {
+        if (e instanceof net.minecraft.world.entity.projectile.Projectile) {
+            return new double[] {PathEvaluator.wrapDegrees(-e.lerpTargetYRot()), -e.lerpTargetXRot()};
+        }
+        return new double[] {e.lerpTargetYRot(), 0};
     }
 
     /** Where an entity is right now, eye-level excluded; for look-at and follow shots. */
