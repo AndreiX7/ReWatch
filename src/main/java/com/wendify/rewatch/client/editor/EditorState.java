@@ -10,6 +10,7 @@ import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.Marker;
 import com.wendify.rewatch.timeline.PathEvaluator;
 import com.wendify.rewatch.timeline.Focus;
+import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Timeline;
 import com.wendify.rewatch.timeline.TrackKey;
@@ -43,8 +44,9 @@ public final class EditorState {
     private int selectedSpeedKey = -1;
     private int selectedLensKey = -1;
     private int selectedShakeKey = -1;
+    private int selectedGradeKey = -1;
     /** Effect lanes shown on the timeline even before they have keys (the "+ lane" button). */
-    public boolean showLensLane, showShakeLane;
+    public boolean showLensLane, showShakeLane, showGradeLane;
     private boolean previewing;
     private long previewEnd;
     private boolean dirty;
@@ -261,6 +263,11 @@ public final class EditorState {
             timeline().shake().remove(selectedShakeKey);
             selectedShakeKey = -1;
             changed();
+        } else if (selectedGradeKey >= 0) {
+            beginEdit("Delete grade key");
+            timeline().grade().remove(selectedGradeKey);
+            selectedGradeKey = -1;
+            changed();
         }
     }
 
@@ -302,6 +309,9 @@ public final class EditorState {
         }
         if (t.shake().key(selectedShakeKey) == null) {
             selectedShakeKey = -1;
+        }
+        if (t.grade().key(selectedGradeKey) == null) {
+            selectedGradeKey = -1;
         }
         dirty = true;
         lastChange = Util.getMillis();
@@ -359,6 +369,7 @@ public final class EditorState {
         selectedSpeedKey = -1;
         selectedLensKey = -1;
         selectedShakeKey = -1;
+        selectedGradeKey = -1;
     }
 
     public int selectedSpeedKey() {
@@ -397,6 +408,48 @@ public final class EditorState {
 
     public boolean shakeLane() {
         return showShakeLane || !timeline().shake().isEmpty();
+    }
+
+    @Nullable
+    public TrackKey<Grade> selectedGradeKey() {
+        return selectedGradeKey < 0 ? null : timeline().grade().key(selectedGradeKey);
+    }
+
+    public void selectGradeKey(int id) {
+        clearSelection();
+        selectedGradeKey = id;
+    }
+
+    public boolean gradeLane() {
+        return showGradeLane || !timeline().grade().isEmpty();
+    }
+
+    /**
+     * Adds (or selects) a grade key at the playhead with the look there, so it can be changed from that point on. The
+     * first key starts from the cinematic look, so it shows at once.
+     */
+    public TrackKey<Grade> addGradeKeyHere() {
+        long t = Math.round(session.timeMs());
+        TrackKey<Grade> existing = timeline().grade().at(t);
+        if (existing != null) {
+            selectGradeKey(existing.id);
+            return existing;
+        }
+        beginEdit("Add grade key");
+        Grade look;
+        if (timeline().grade().isEmpty()) {
+            Grade.Preset cinematic = Grade.preset("cinematic");
+            look = cinematic == null ? Grade.NEUTRAL : cinematic.grade();
+        } else {
+            Grade.Frame f = Grade.along(timeline().grade().keys(), t);
+            boolean a = f.weightA() >= f.weightB();
+            String lut = a ? f.lutA() : f.lutB();
+            look = f.grade().withLut(lut, lut == null ? 1 : a ? f.weightA() : f.weightB());
+        }
+        TrackKey<Grade> k = timeline().grade().set(t, look);
+        selectGradeKey(k.id);
+        changed();
+        return k;
     }
 
     /** Adds (or updates) a lens key at the playhead with the free camera's focus. */

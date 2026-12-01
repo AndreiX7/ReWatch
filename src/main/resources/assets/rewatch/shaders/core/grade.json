@@ -1,0 +1,24 @@
+{
+    "vertex": "rewatch:grade",
+    "fragment": "rewatch:grade",
+    "samplers": [
+        { "name": "SceneSampler" },
+        { "name": "LutA" },
+        { "name": "LutB" }
+    ],
+    "uniforms": [
+        { "name": "Exposure", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "WhiteBalance", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "Lift", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "Gamma", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "Gain", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "Contrast", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Saturation", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Vignette", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Aspect", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "LutSizeA", "type": "float", "count": 1, "values": [ 2.0 ] },
+        { "name": "LutSizeB", "type": "float", "count": 1, "values": [ 2.0 ] },
+        { "name": "LutWeightA", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "LutWeightB", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}

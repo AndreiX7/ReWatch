@@ -8,6 +8,8 @@ import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.Lens;
 import com.wendify.rewatch.timeline.Marker;
+import com.wendify.rewatch.render.ColorGrade;
+import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.SpeedKey;
 import com.wendify.rewatch.timeline.Timeline;
@@ -37,6 +39,7 @@ public final class TimelineWidget {
         CAMERA(18, "camera", "rewatch.track.camera", Theme.KEYFRAME),
         LENS(20, "lens", "rewatch.track.lens", Theme.LENS),
         SHAKE(20, "shake", "rewatch.track.shake", Theme.SHAKE),
+        GRADE(18, "grade", "rewatch.track.grade", Theme.GRADE),
         SPEED(22, "speed", "rewatch.track.speed", Theme.SPEED),
         MARKERS(12, "marker", "rewatch.track.markers", Theme.MARKER);
 
@@ -58,7 +61,7 @@ public final class TimelineWidget {
     private double viewEnd = -1;
     private List<Lane> lanes = List.of(Lane.CAMERA, Lane.SPEED, Lane.MARKERS);
 
-    private enum Drag { NONE, PLAYHEAD, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
+    private enum Drag { NONE, PLAYHEAD, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
 
     private Drag drag = Drag.NONE;
     private int dragId;
@@ -72,9 +75,9 @@ public final class TimelineWidget {
     /** What is under the mouse, for tooltips and the context menu. */
     public record Hover(@Nullable Lane lane, @Nullable Keyframe keyframe, @Nullable SpeedKey speedKey,
                         @Nullable TrackKey<Focus> lensKey, @Nullable TrackKey<Shake> shakeKey, @Nullable Marker marker,
-                        double timeMs) {
+                        @Nullable TrackKey<Grade> gradeKey, double timeMs) {
         static Hover at(@Nullable Lane lane, double timeMs) {
-            return new Hover(lane, null, null, null, null, null, timeMs);
+            return new Hover(lane, null, null, null, null, null, null, timeMs);
         }
     }
 
@@ -93,6 +96,9 @@ public final class TimelineWidget {
         }
         if (editor.shakeLane()) {
             out.add(Lane.SHAKE);
+        }
+        if (editor.gradeLane()) {
+            out.add(Lane.GRADE);
         }
         out.add(Lane.SPEED);
         out.add(Lane.MARKERS);
@@ -237,7 +243,7 @@ public final class TimelineWidget {
             if (lane != Lane.MARKERS) {
                 g.drawString(font, Component.translatable(lane.label), x + 19, ly + (lane.height - 8) / 2, Theme.TEXT_DIM, false);
             }
-            if (lane == Lane.LENS || lane == Lane.SHAKE) {
+            if (lane == Lane.LENS || lane == Lane.SHAKE || lane == Lane.GRADE) {
                 boolean hot = interactive && overAddKey(lane, mouseX, mouseY);
                 g.drawString(font, "+", left - 9, ly + (lane.height - 8) / 2, hot ? Theme.TEXT : Theme.TEXT_FAINT, false);
             }
@@ -258,6 +264,7 @@ public final class TimelineWidget {
                 case CAMERA -> drawCameraLane(g, editor, t, top, lane.height);
                 case LENS -> drawLensLane(g, editor, t, top, lane.height);
                 case SHAKE -> drawShakeLane(g, editor, t, top, lane.height);
+                case GRADE -> drawGradeLane(g, editor, t, top, lane.height);
                 case SPEED -> drawSpeedLane(g, editor, t, top, lane.height);
                 case MARKERS -> drawMarkers(g, t, top, lane.height);
             }
@@ -459,6 +466,25 @@ public final class TimelineWidget {
         }
     }
 
+    /** The look along the timeline: a sky and a grass colour as the grade makes them, then the keys. */
+    private void drawGradeLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
+        List<TrackKey<Grade>> keys = t.grade().keys();
+        int left = trackLeft(), tw = trackWidth();
+        if (!keys.isEmpty()) {
+            int band = h - 6, half = band / 2;
+            for (int px = left; px < left + tw; px += 2) {
+                Grade.Frame f = Grade.along(keys, msAt(px));
+                g.fill(px, top + 3, px + 2, top + 3 + half, ColorGrade.swatch(f.grade(), ColorGrade.SKY));
+                g.fill(px, top + 3 + half, px + 2, top + 3 + band, ColorGrade.swatch(f.grade(), ColorGrade.GRASS));
+            }
+        }
+        TrackKey<Grade> selected = editor.selectedGradeKey();
+        for (TrackKey<Grade> k : keys) {
+            boolean hovered = hover != null && hover.gradeKey() == k;
+            key(g, xAt(k.timeMs), top + h / 2, k.easing, selected == k, hovered, k.value == null ? Theme.TEXT_FAINT : Theme.GRADE);
+        }
+    }
+
     private void drawSpeedLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
         int left = trackLeft(), tw = trackWidth();
         // 1x line, then the speed curve on a log scale (0.05x at the bottom, 16x at the top).
@@ -545,35 +571,42 @@ public final class TimelineWidget {
             case CAMERA -> {
                 for (Keyframe k : t.keyframes()) {
                     if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
-                        return new Hover(lane, k, null, null, null, null, k.timeMs);
+                        return new Hover(lane, k, null, null, null, null, null, k.timeMs);
                     }
                 }
             }
             case LENS -> {
                 for (TrackKey<Focus> k : t.lens().keys()) {
                     if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
-                        return new Hover(lane, null, null, k, null, null, k.timeMs);
+                        return new Hover(lane, null, null, k, null, null, null, k.timeMs);
                     }
                 }
             }
             case SHAKE -> {
                 for (TrackKey<Shake> k : t.shake().keys()) {
                     if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
-                        return new Hover(lane, null, null, null, k, null, k.timeMs);
+                        return new Hover(lane, null, null, null, k, null, null, k.timeMs);
+                    }
+                }
+            }
+            case GRADE -> {
+                for (TrackKey<Grade> k : t.grade().keys()) {
+                    if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
+                        return new Hover(lane, null, null, null, null, null, k, k.timeMs);
                     }
                 }
             }
             case SPEED -> {
                 for (SpeedKey s : t.speedKeys()) {
                     if (Math.abs(xAt(s.timeMs()) - mx) <= 4 && Math.abs(speedYFor(s.speed(), top, h) - my) <= 5) {
-                        return new Hover(lane, null, s, null, null, null, s.timeMs());
+                        return new Hover(lane, null, s, null, null, null, null, s.timeMs());
                     }
                 }
             }
             case MARKERS -> {
                 for (Marker m : t.markers()) {
                     if (Math.abs(xAt(m.timeMs()) - mx) <= 4) {
-                        return new Hover(lane, null, null, null, null, m, m.timeMs());
+                        return new Hover(lane, null, null, null, null, m, null, m.timeMs());
                     }
                 }
             }
@@ -591,7 +624,7 @@ public final class TimelineWidget {
     }
 
     private static boolean canAddLane(EditorState editor) {
-        return !editor.lensLane() || !editor.shakeLane();
+        return !editor.lensLane() || !editor.shakeLane() || !editor.gradeLane();
     }
 
     /** Whether the mouse is on "+ lane" (top left), which adds the lens or shake lane. */
@@ -616,13 +649,9 @@ public final class TimelineWidget {
         Timeline t = editor.timeline();
         ReplaySession session = editor.session();
         if (button == 0) {
-            for (Lane lane : List.of(Lane.LENS, Lane.SHAKE)) {
+            for (Lane lane : List.of(Lane.LENS, Lane.SHAKE, Lane.GRADE)) {
                 if (lanes.contains(lane) && overAddKey(lane, mx, my)) {
-                    if (lane == Lane.LENS) {
-                        editor.addLensKeyHere();
-                    } else {
-                        editor.addShakeKeyHere();
-                    }
+                    addKeyHere(editor, lane);
                     return true;
                 }
             }
@@ -683,6 +712,12 @@ public final class TimelineWidget {
             dragId = h.shakeKey().id;
             return true;
         }
+        if (h.gradeKey() != null) {
+            editor.selectGradeKey(h.gradeKey().id);
+            drag = Drag.GRADE_KEY;
+            dragId = h.gradeKey().id;
+            return true;
+        }
         if (h.speedKey() != null) {
             editor.selectSpeedKey(h.speedKey().id());
             drag = Drag.SPEED_KEY;
@@ -701,13 +736,9 @@ public final class TimelineWidget {
                     editor.changed();
                     return true;
                 }
-                case LENS, SHAKE -> {
+                case LENS, SHAKE, GRADE -> {
                     session.seek(at);
-                    if (h.lane() == Lane.LENS) {
-                        editor.addLensKeyHere();
-                    } else {
-                        editor.addShakeKeyHere();
-                    }
+                    addKeyHere(editor, h.lane());
                     return true;
                 }
                 default -> {
@@ -722,6 +753,16 @@ public final class TimelineWidget {
         drag = Drag.PLAYHEAD;
         session.seek(snap(msAt(mx)));
         return true;
+    }
+
+    private static void addKeyHere(EditorState editor, Lane lane) {
+        switch (lane) {
+            case LENS -> editor.addLensKeyHere();
+            case SHAKE -> editor.addShakeKeyHere();
+            case GRADE -> editor.addGradeKeyHere();
+            default -> {
+            }
+        }
     }
 
     private void centreViewOn(double mx, long duration) {
@@ -756,6 +797,7 @@ public final class TimelineWidget {
             }
             case LENS_KEY -> retimeTrackKey(editor, t.lens(), session, mx, "Move lens key");
             case SHAKE_KEY -> retimeTrackKey(editor, t.shake(), session, mx, "Move shake key");
+            case GRADE_KEY -> retimeTrackKey(editor, t.grade(), session, mx, "Move grade key");
             case SPEED_KEY -> {
                 SpeedKey s = t.speedKeys().stream().filter(k -> k.id() == dragId).findFirst().orElse(null);
                 if (s != null) {

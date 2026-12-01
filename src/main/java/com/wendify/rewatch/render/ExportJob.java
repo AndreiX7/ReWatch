@@ -369,6 +369,9 @@ public final class ExportJob {
             DepthOfField.setFrameLens(pose != null ? DepthOfField.lensAlong(evaluator.timeline(), at, pose, session, partial)
                     : DepthOfField.liveLens(session, session.camera().currentPose(), partial));
         }
+        // The colour grade (in 360 degree videos too, without the vignette).
+        ColorGrade.setFrameGrade(com.wendify.rewatch.timeline.Grade.along(evaluator.timeline().grade().keys(),
+                phase == Phase.RENDERING ? targetMs : timeMap.startMs()));
         if (pose == null) {
             return;
         }

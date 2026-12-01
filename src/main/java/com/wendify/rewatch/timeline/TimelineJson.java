@@ -169,6 +169,17 @@ public final class TimelineJson {
             }
             o.add("shake", shake);
         }
+        if (!t.grade().isEmpty()) {
+            JsonArray grade = new JsonArray();
+            for (TrackKey<Grade> k : t.grade().keys()) {
+                JsonObject j = trackKey(k);
+                if (k.value != null) {
+                    j.add("grade", gradeJson(k.value));
+                }
+                grade.add(j);
+            }
+            o.add("grade", grade);
+        }
         JsonArray markers = new JsonArray();
         for (Marker m : t.markers()) {
             JsonObject j = new JsonObject();
@@ -285,6 +296,15 @@ public final class TimelineJson {
                 t.shake().add(k);
             }
         }
+        if (o.has("grade")) {
+            for (JsonElement e : o.getAsJsonArray("grade")) {
+                JsonObject j = e.getAsJsonObject();
+                TrackKey<Grade> k = new TrackKey<>(j.get("id").getAsInt(), j.get("t").getAsLong(),
+                        j.has("grade") ? readGrade(j.getAsJsonObject("grade")) : null);
+                readTrackKey(j, k);
+                t.grade().add(k);
+            }
+        }
         boolean anyFocus = oldEffects.stream().anyMatch(x -> x[1] != null);
         boolean anyShake = oldEffects.stream().anyMatch(x -> x[2] != null);
         for (Object[] old : oldEffects) {
@@ -353,6 +373,49 @@ public final class TimelineJson {
         s.addProperty("amount", shake.amount());
         s.addProperty("move", shake.move());
         return s;
+    }
+
+    private static JsonObject gradeJson(Grade g) {
+        JsonObject o = new JsonObject();
+        o.addProperty("exposure", g.exposure());
+        o.addProperty("contrast", g.contrast());
+        o.addProperty("saturation", g.saturation());
+        o.addProperty("temperature", g.temperature());
+        o.addProperty("tint", g.tint());
+        o.addProperty("vignette", g.vignette());
+        String[] names = {"shadows", "midtones", "highlights"};
+        for (int i = 0; i < 3; i++) {
+            Grade.Wheel w = g.wheel(i);
+            if (!w.isNeutral()) {
+                JsonArray a = new JsonArray();
+                a.add(w.x());
+                a.add(w.y());
+                a.add(w.level());
+                o.add(names[i], a);
+            }
+        }
+        if (g.lut() != null) {
+            o.addProperty("lut", g.lut());
+            o.addProperty("lutStrength", g.lutStrength());
+        }
+        return o;
+    }
+
+    private static Grade readGrade(JsonObject o) {
+        String[] names = {"shadows", "midtones", "highlights"};
+        Grade.Wheel[] w = new Grade.Wheel[3];
+        for (int i = 0; i < 3; i++) {
+            JsonArray a = o.has(names[i]) ? o.getAsJsonArray(names[i]) : null;
+            w[i] = a == null || a.size() < 3 ? Grade.Wheel.NEUTRAL
+                    : new Grade.Wheel(a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble());
+        }
+        return new Grade(num(o, "exposure", 0), num(o, "contrast", 1), num(o, "saturation", 1), num(o, "temperature", 0),
+                num(o, "tint", 0), num(o, "vignette", 0), w[0], w[1], w[2],
+                o.has("lut") ? o.get("lut").getAsString() : null, num(o, "lutStrength", 1));
+    }
+
+    private static double num(JsonObject o, String key, double fallback) {
+        return o.has(key) ? o.get(key).getAsDouble() : fallback;
     }
 
     private static Shake readShake(JsonObject s) {

@@ -22,7 +22,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 
 **Camera editor** (press M)
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
-- Lanes for the camera, lens, shake, speed and markers. Lens and shake lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
+- Lanes for the camera, lens, shake, grade, speed and markers. Lens, shake and grade lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
 - Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
 - Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
@@ -32,6 +32,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - **Attach** the camera to anything that moves: a player, mob, minecart, boat or arrow. Pick it from a list of what is nearby (filter by players, mobs, vehicles or projectiles) or click it in the world. **Turn with it** mounts the camera on it (on by default for vehicles and projectiles); off, the camera only moves with it. **Smooth** evens out bobbing and sudden turns, the same in preview and export. If it disappears (an arrow that hits, a mob that dies), the camera stays where it ended. New keyframes stay on the entity of the keyframe before them.
 - Focus and aperture have their own **lens keys**, so focus pulls (from a player to the background, say) blend smoothly, apart from the camera moves.
 - **Camera shake** with its own keys: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keys so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
+- **Colour grading** with its own keys: exposure, contrast, saturation, warmth, tint and vignette; shadows, midtones and highlights colour wheels; and .cube LUT files (put them in `rewatch/luts`). Start from a preset look (Cinematic, Warm, Night, Black & white, Vintage, Vivid). Looks blend between keys, LUTs included, and show live while editing (switch that off with the eye button). Videos always have the grade; 360° videos leave out the vignette.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
 - Several timelines (cameras) per recording, each with its own export range.
 - Time of day and weather can be changed per timeline.
@@ -85,6 +86,7 @@ All keys can be changed under Options → Controls → Key Binds → ReWatch.
 | | K | Add a camera keyframe here |
 | In the editor | L | Add a lens key here |
 | | H | Add a shake key here |
+| | G | Add a colour grade key here |
 | | V | Preview the camera path |
 | | ← / → | Step back / forward |
 | | ↑ / ↓ | Faster / slower |
@@ -116,12 +118,14 @@ All of ReWatch's files live in the `rewatch` folder inside the game folder.
 | `rewatch/recordings/*.timeline.json` | Your camera timelines for each recording (kept apart so editing never rewrites a recording) |
 | `rewatch/exports/` | Exported videos and image sequences |
 | `rewatch/export.json` | The last export settings |
+| `rewatch/luts/*.cube` | LUT files for colour grading (Open LUT folder in the grade key's LUT list) |
 
 The settings in `config/rewatch-client.toml` can also be changed in game under Mods → ReWatch → Config. They cover:
 - auto-record;
 - recording chat;
 - camera speed and smoothing;
 - how often playback snapshots are taken;
+- whether the colour grade shows while editing;
 - the FFmpeg path.
 
 ## Known limits

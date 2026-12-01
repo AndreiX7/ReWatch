@@ -17,6 +17,7 @@ public final class ReWatchConfig {
     public static final ModConfigSpec.DoubleValue CAMERA_SMOOTHING;
     public static final ModConfigSpec.IntValue SNAPSHOT_INTERVAL_SECONDS;
     public static final ModConfigSpec.BooleanValue DOF_PREVIEW;
+    public static final ModConfigSpec.BooleanValue GRADE_PREVIEW;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -41,6 +42,8 @@ public final class ReWatchConfig {
                 .defineInRange("snapshotIntervalSeconds", 30, 0, 600);
         DOF_PREVIEW = b.comment("Show depth of field (focus blur) while editing. Exported videos always have it.")
                 .define("depthOfFieldPreview", true);
+        GRADE_PREVIEW = b.comment("Show the colour grade while editing. Previews and exported videos always have it.")
+                .define("gradePreview", true);
         FIRST_RUN_TIPS = b.comment("Show the quick tips the first time the editor opens.")
                 .define("firstRunTips", true);
         b.pop();

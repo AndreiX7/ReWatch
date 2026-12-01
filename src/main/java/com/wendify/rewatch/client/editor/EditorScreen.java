@@ -14,6 +14,8 @@ import com.wendify.rewatch.timeline.Attach;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.FocalLength;
+import com.wendify.rewatch.render.ColorGrade;
+import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Easing;
 import com.wendify.rewatch.timeline.Keyframe;
@@ -118,7 +120,7 @@ public final class EditorScreen extends Screen {
 
     private boolean inspectorVisible() {
         return editor.selected() != null || selectedSpeedKey() != null || editor.selectedLensKey() != null
-                || editor.selectedShakeKey() != null || lensPanel;
+                || editor.selectedShakeKey() != null || editor.selectedGradeKey() != null || lensPanel;
     }
 
     /** The free camera's lens settings are shown in the inspector (when nothing is selected). */
@@ -142,7 +144,9 @@ public final class EditorScreen extends Screen {
         SpeedKey s = selectedSpeedKey();
         TrackKey<Focus> l = editor.selectedLensKey();
         TrackKey<Shake> sh = editor.selectedShakeKey();
-        return (k != null ? "k" + k.id : s != null ? "s" + s.id() : l != null ? "l" + l.id : sh != null ? "h" + sh.id : "-")
+        TrackKey<Grade> gr = editor.selectedGradeKey();
+        return (k != null ? "k" + k.id : s != null ? "s" + s.id() : l != null ? "l" + l.id : sh != null ? "h" + sh.id
+                : gr != null ? "g" + gr.id : "-")
                 + (lensPanel ? "+lens" : "");
     }
 
@@ -162,6 +166,7 @@ public final class EditorScreen extends Screen {
         groups.clear();
         labels.clear();
         lensField = null;
+        gradeLook = null;
         easingMenu = null;
         curveX = Integer.MIN_VALUE;
         builtForSelection = selectionKey();
@@ -184,6 +189,8 @@ public final class EditorScreen extends Screen {
             buildLensKeyInspector(lensSel);
         } else if (shakeSel != null) {
             buildShakeKeyInspector(shakeSel);
+        } else if (editor.selectedGradeKey() != null) {
+            buildGradeKeyInspector(editor.selectedGradeKey());
         } else if (lensPanel) {
             buildLensInspector();
         }
@@ -301,7 +308,7 @@ public final class EditorScreen extends Screen {
                 .selected(active.dayTime != null || active.weather != null);
         icon("lens", gx + ICON_W, y + 1, b -> {
             if (editor.selected() != null || selectedSpeedKey() != null || editor.selectedLensKey() != null
-                    || editor.selectedShakeKey() != null) {
+                    || editor.selectedShakeKey() != null || editor.selectedGradeKey() != null) {
                 editor.clearSelection();
                 lensPanel = true;
             } else {
@@ -815,6 +822,193 @@ public final class EditorScreen extends Screen {
         delete(x, y, w);
     }
 
+    // ------------------------------------------------------------------ colour grade
+
+    private static final String[] WHEELS = {"shadows", "midtones", "highlights"};
+
+    private int labelWidth(String key) {
+        return font.width(Component.translatable(key)) + 5;
+    }
+
+    /** Changes a grade key's look (one undo step per change). */
+    private void editGrade(TrackKey<Grade> k, String what, java.util.function.UnaryOperator<Grade> change) {
+        Grade before = k.value == null ? Grade.NEUTRAL : k.value;
+        Grade after = change.apply(before);
+        if (!after.equals(before)) {
+            editor.beginEdit(what);
+            k.value = after;
+            editor.changed();
+        }
+    }
+
+    private static Grade look(TrackKey<Grade> k) {
+        return k.value == null ? Grade.NEUTRAL : k.value;
+    }
+
+    /** The preset this look is (whatever its LUT), or null for a custom look. */
+    @Nullable
+    private static Grade.Preset presetOf(Grade g) {
+        for (Grade.Preset p : Grade.PRESETS) {
+            if (p.grade().withLut(g.lut(), g.lutStrength()).equals(g)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** The grade key's look button, whose name follows edits (a preset's name, or "Custom look"). */
+    @Nullable
+    private StudioButton gradeLook;
+
+    private static Component lookName(Grade g) {
+        Grade.Preset preset = presetOf(g);
+        return preset == null ? Component.translatable("rewatch.grade.custom")
+                : Component.translatable("rewatch.grade.preset." + preset.id());
+    }
+
+    private void buildGradeKeyInspector(TrackKey<Grade> k) {
+        title(Component.translatable("rewatch.inspector.grade_key", ReplaySession.formatTime(k.timeMs)), Theme.GRADE);
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = TOP_H + 20;
+        int half = (w - 2) / 2;
+        y = trackKeyRows(k, editor.timeline().grade(), x, y, w, "grade key");
+
+        // Look: a preset to start from, and whether the grade shows while editing.
+        gradeLook = add(new StudioButton(x, y, w - 40, ROW, lookName(look(k)), "grade", StudioButton.Style.NORMAL,
+                b -> openPresetMenu(k, b.getX(), b.getY() + ROW)).dropdown(), "rewatch.inspector.grade_preset.tip", null);
+        add(new StudioButton(x + w - 38, y, 38, ROW, Component.translatable(ColorGrade.livePreview()
+                ? "rewatch.inspector.grade_live.on" : "rewatch.inspector.grade_live.off"),
+                ColorGrade.livePreview() ? "eye" : "eye_off", StudioButton.Style.NORMAL, b -> {
+            ColorGrade.setLivePreview(!ColorGrade.livePreview());
+            rebuild();
+        }).selected(ColorGrade.livePreview()), "rewatch.inspector.grade_live.tip", null);
+        y += ROW + 4;
+
+        if (section("grade_basic", "rewatch.inspector.section.grade_basic", x, y, w)) {
+            y += 14;
+            String[] basics = {"exposure", "contrast", "saturation", "temperature", "tint", "vignette"};
+            int lw = 0;
+            for (String id : basics) {
+                lw = Math.max(lw, labelWidth("rewatch.grade." + id));
+            }
+            fields.add(new NumberField(x, y, w, "rewatch.grade.exposure", lw, () -> look(k).exposure(),
+                    v -> editGrade(k, "Grade exposure", g -> g.withExposure(v)), 2));
+            y += 15;
+            fields.add(new NumberField(x, y, w, "rewatch.grade.contrast", lw, () -> look(k).contrast() * 100,
+                    v -> editGrade(k, "Grade contrast", g -> g.withContrast(v / 100)), 0));
+            y += 15;
+            fields.add(new NumberField(x, y, w, "rewatch.grade.saturation", lw, () -> look(k).saturation() * 100,
+                    v -> editGrade(k, "Grade saturation", g -> g.withSaturation(v / 100)), 0));
+            y += 15;
+            fields.add(new NumberField(x, y, w, "rewatch.grade.temperature", lw, () -> look(k).temperature() * 100,
+                    v -> editGrade(k, "Grade temperature", g -> g.withTemperature(v / 100)), 0));
+            y += 15;
+            fields.add(new NumberField(x, y, w, "rewatch.grade.tint", lw, () -> look(k).tint() * 100,
+                    v -> editGrade(k, "Grade tint", g -> g.withTint(v / 100)), 0));
+            y += 15;
+            fields.add(new NumberField(x, y, w, "rewatch.grade.vignette", lw, () -> look(k).vignette() * 100,
+                    v -> editGrade(k, "Grade vignette", g -> g.withVignette(v / 100)), 0));
+            y += 18;
+        } else {
+            y += 14;
+        }
+
+        if (section("grade_wheels", "rewatch.inspector.section.grade_wheels", x, y, w)) {
+            y += 14;
+            int cell = (w - 4) / 3;
+            int size = Math.min(cell - 4, 46);
+            for (int i = 0; i < 3; i++) {
+                int which = i;
+                int cx = x + i * (cell + 2);
+                Component name = Component.translatable("rewatch.grade.wheel." + WHEELS[i]);
+                labels.add(new Label(cx + (cell - font.width(name)) / 2, y, name));
+                ColorWheel wheel = new ColorWheel(cx + (cell - size) / 2, y + 10, size, name, () -> look(k).wheel(which),
+                        () -> editor.beginEdit("Grade wheel"), wv -> {
+                    k.value = look(k).withWheel(which, wv);
+                    editor.changed();
+                });
+                wheel.setTooltip(tip("rewatch.inspector.grade_wheel.tip", null));
+                wheel.setTooltipDelay(java.time.Duration.ofMillis(700));
+                addRenderableWidget(wheel);
+                fields.add(new NumberField(cx, y + 12 + size, cell, "", 0, () -> look(k).wheel(which).level() * 100, v -> {
+                    Grade.Wheel now = look(k).wheel(which);
+                    editGrade(k, "Grade level", g -> g.withWheel(which, new Grade.Wheel(now.x(), now.y(), v / 100)));
+                }, 0));
+            }
+            y += 12 + size + 18;
+        } else {
+            y += 14;
+        }
+
+        if (section("grade_lut", "rewatch.inspector.section.grade_lut", x, y, w)) {
+            y += 14;
+            String lut = look(k).lut();
+            String problem = ColorGrade.problem(lut);
+            Component lutName = lut == null ? Component.translatable("rewatch.grade.lut.none") : Component.literal(lut);
+            StudioButton lutButton = add(new StudioButton(x, y, w, ROW, lutName, "folder",
+                    problem != null ? StudioButton.Style.DANGER : StudioButton.Style.NORMAL,
+                    b -> openLutMenu(k, b.getX(), b.getY() + ROW)).dropdown().selected(lut != null && problem == null), null, null);
+            lutButton.setTooltip(Tooltip.create(problem == null ? Component.translatable("rewatch.inspector.grade_lut.tip")
+                    : Component.translatable("rewatch.grade.lut.problem", problem)));
+            y += ROW + 2;
+            if (lut != null) {
+                fields.add(new NumberField(x, y, w, "rewatch.grade.lut_strength", labelWidth("rewatch.grade.lut_strength"),
+                        () -> look(k).lutStrength() * 100,
+                        v -> editGrade(k, "Grade LUT strength", g -> g.withLut(g.lut(), v / 100)), 0));
+                y += 18;
+            }
+        } else {
+            y += 14;
+        }
+        y += 2;
+        delete(x, y, w);
+    }
+
+    private void openPresetMenu(TrackKey<Grade> k, int x, int y) {
+        ContextMenu menu = new ContextMenu(x, y);
+        Grade.Preset now = presetOf(look(k));
+        for (Grade.Preset p : Grade.PRESETS) {
+            menu.addLiteral(Component.translatable("rewatch.grade.preset." + p.id()), now == p, () -> {
+                // A preset sets the look; the LUT stays as chosen.
+                editGrade(k, "Grade preset", g -> p.grade().withLut(g.lut(), g.lutStrength()));
+                rebuild();
+            }).icon("grade", ColorGrade.swatch(p.grade(), ColorGrade.SKIN));
+        }
+        menu.fitTo(width, height);
+        contextMenu = menu;
+    }
+
+    private void openLutMenu(TrackKey<Grade> k, int x, int y) {
+        ContextMenu menu = new ContextMenu(x, y);
+        String current = look(k).lut();
+        menu.addLiteral(Component.translatable("rewatch.grade.lut.none"), current == null, () -> {
+            editGrade(k, "Grade LUT", g -> g.withLut(null, 1));
+            rebuild();
+        });
+        java.util.List<String> files = ColorGrade.list();
+        if (!files.isEmpty()) {
+            menu.separator();
+        }
+        for (String f : files) {
+            menu.addLiteral(Component.literal(f), f.equals(current), () -> {
+                editGrade(k, "Grade LUT", g -> g.withLut(f, g.lut() == null ? 1 : g.lutStrength()));
+                String problem = ColorGrade.problem(f);
+                if (problem != null) {
+                    flash(Component.translatable("rewatch.grade.lut.problem", problem));
+                }
+                rebuild();
+            }).icon("grade", Theme.GRADE);
+        }
+        menu.separator();
+        menu.addLiteral(Component.translatable("rewatch.grade.lut.open_folder"), false, ColorGrade::openFolder).icon("folder");
+        if (files.isEmpty()) {
+            menu.addLiteral(Component.translatable("rewatch.grade.lut.empty"), false, () -> {
+            }).enabled(false);
+        }
+        menu.fitTo(width, height);
+        contextMenu = menu;
+    }
+
     private void setPose(Keyframe k, CameraPose pose) {
         editor.beginEdit("Edit keyframe");
         k.pose = pose;
@@ -1125,6 +1319,10 @@ public final class EditorScreen extends Screen {
         for (NumberField f : fields) {
             f.refresh();
         }
+        TrackKey<Grade> gradeKey = editor.selectedGradeKey();
+        if (gradeLook != null && gradeKey != null) {
+            gradeLook.setMessage(lookName(look(gradeKey)));
+        }
         if (picker != null) {
             if (editor.selectedId() != picker.keyframeId) {
                 closePicker();
@@ -1282,6 +1480,16 @@ public final class EditorScreen extends Screen {
             lines.add(sk.value == null ? Component.translatable("rewatch.inspector.shake.off").withColor(Theme.TEXT_DIM)
                     : Component.translatable("rewatch.inspector.shake." + sk.value.style().id()).append(
                     String.format(Locale.ROOT, " \u00b7 %d%%", Math.round(sk.value.amount() * 100))).withColor(Theme.TEXT_DIM));
+        } else if (h.gradeKey() != null) {
+            TrackKey<Grade> gk = h.gradeKey();
+            lines.add(Component.translatable("rewatch.inspector.grade_key", ReplaySession.formatTime(gk.timeMs)).withColor(Theme.GRADE));
+            Grade.Preset p = gk.value == null ? null : presetOf(gk.value);
+            Component name = gk.value == null ? Component.translatable("rewatch.grade.preset.neutral")
+                    : p == null ? Component.translatable("rewatch.grade.custom") : Component.translatable("rewatch.grade.preset." + p.id());
+            if (gk.value != null && gk.value.lut() != null) {
+                name = name.copy().append(" \u00b7 " + gk.value.lut());
+            }
+            lines.add(name.copy().withColor(Theme.TEXT_DIM));
         } else if (h.marker() != null) {
             lines.add(Component.literal(h.marker().name()).withColor(Theme.MARKER));
         } else {
@@ -1361,6 +1569,7 @@ public final class EditorScreen extends Screen {
                 {"rewatch.help.keyframe", "K"},
                 {"rewatch.help.lens_key", "L"},
                 {"rewatch.help.shake_key", "H"},
+                {"rewatch.help.grade_key", "G"},
                 {"rewatch.help.delete", "Del"},
                 {"rewatch.help.preview", "V"},
                 {"rewatch.help.step", "← →  (Shift: 1 s)"},
@@ -1604,6 +1813,10 @@ public final class EditorScreen extends Screen {
                 editor.addShakeKeyHere();
                 return true;
             }
+            case GLFW.GLFW_KEY_G -> {
+                editor.addGradeKeyHere();
+                return true;
+            }
             case GLFW.GLFW_KEY_V -> {
                 if (editor.isPreviewing()) {
                     editor.stopPreview();
@@ -1759,6 +1972,9 @@ public final class EditorScreen extends Screen {
         if (!editor.shakeLane()) {
             menu.add("rewatch.track.shake", () -> editor.showShakeLane = true);
         }
+        if (!editor.gradeLane()) {
+            menu.add("rewatch.track.grade", () -> editor.showGradeLane = true);
+        }
         menu.fitTo(width, height);
         contextMenu = menu;
     }
@@ -1793,6 +2009,9 @@ public final class EditorScreen extends Screen {
         } else if (h != null && h.shakeKey() != null) {
             editor.selectShakeKey(h.shakeKey().id);
             menu.add("rewatch.menu.delete_shake", editor::deleteSelected);
+        } else if (h != null && h.gradeKey() != null) {
+            editor.selectGradeKey(h.gradeKey().id);
+            menu.add("rewatch.menu.delete_grade", editor::deleteSelected);
         } else {
             menu.add("rewatch.menu.seek_here", () -> session.seek(t));
             menu.add("rewatch.menu.keyframe_here", () -> editor.addKeyframeAt(t, session.camera().currentPose()));
@@ -1803,6 +2022,10 @@ public final class EditorScreen extends Screen {
             menu.add("rewatch.menu.shake_here", () -> {
                 session.seek(t);
                 editor.addShakeKeyHere();
+            });
+            menu.add("rewatch.menu.grade_here", () -> {
+                session.seek(t);
+                editor.addGradeKeyHere();
             });
             menu.add("rewatch.menu.speed_here", () -> {
                 editor.beginEdit("Add speed key");
@@ -1852,6 +2075,7 @@ public final class EditorScreen extends Screen {
                 case "rewatch.menu.lens_here", "rewatch.track.lens" -> item.icon("lens", Theme.LENS).shortcut(key.startsWith("rewatch.menu") ? "L" : null);
                 case "rewatch.menu.lens_from_view" -> item.icon("lens", Theme.LENS);
                 case "rewatch.menu.shake_here", "rewatch.track.shake" -> item.icon("shake", Theme.SHAKE).shortcut(key.startsWith("rewatch.menu") ? "H" : null);
+                case "rewatch.menu.grade_here", "rewatch.track.grade" -> item.icon("grade", Theme.GRADE).shortcut(key.startsWith("rewatch.menu") ? "G" : null);
                 case "rewatch.menu.speed_here" -> item.icon("speed", Theme.SPEED);
                 case "rewatch.menu.marker_here" -> item.icon("marker", Theme.MARKER);
                 case "rewatch.menu.seek_here" -> item.icon("play");
@@ -1867,6 +2091,11 @@ public final class EditorScreen extends Screen {
                     }
                 }
             }
+        }
+
+        /** A row with its own text (not a translation key), no automatic icon. */
+        StudioMenu.Item addLiteral(Component label, boolean checked, Runnable action) {
+            return menu.add(label, action).checked(checked);
         }
 
         void separator() {

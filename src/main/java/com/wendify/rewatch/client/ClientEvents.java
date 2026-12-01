@@ -8,7 +8,9 @@ import com.wendify.rewatch.client.editor.PathRenderer;
 import com.wendify.rewatch.client.editor.ReplayHud;
 import com.wendify.rewatch.client.ui.ReplayBrowserScreen;
 import com.wendify.rewatch.record.Recorder;
+import com.wendify.rewatch.render.ColorGrade;
 import com.wendify.rewatch.render.DepthOfField;
+import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.render.ExportJob;
 import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Lens;
@@ -500,8 +502,10 @@ public final class ClientEvents {
             session.camera().force(pose);
             DepthOfField.setFrameLens(pose == null ? Lens.SHARP
                     : DepthOfField.lensAlong(editor.timeline(), renderTime, pose, session, partial));
+            ColorGrade.setFrameGrade(Grade.along(editor.timeline().grade().keys(), renderTime));
         } else {
             DepthOfField.setFrameLens(DepthOfField.liveLens(session, session.camera().currentPose(), partial));
+            ColorGrade.setFrameGrade(Grade.along(editor.timeline().grade().keys(), session.timeMs()));
         }
     }
 
@@ -528,6 +532,7 @@ public final class ClientEvents {
         }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL && ReplaySession.isActive()) {
             com.wendify.rewatch.render.DepthOfField.afterLevel(event);
+            ColorGrade.afterLevel(event);
         }
     }
 

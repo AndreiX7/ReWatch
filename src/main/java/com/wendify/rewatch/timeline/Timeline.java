@@ -18,6 +18,8 @@ public final class Timeline {
     private final Track<Focus> lens = new Track<>(this);
     /** Camera shake keys (a null value keeps the camera steady from there). */
     private final Track<Shake> shake = new Track<>(this);
+    /** Colour grade keys (a null value is the plain picture from there). */
+    private final Track<Grade> grade = new Track<>(this);
     /** Export range; null means the first / last keyframe (or the whole recording when there are none). */
     @Nullable
     public Long inMs;
@@ -150,6 +152,10 @@ public final class Timeline {
         return shake;
     }
 
+    public Track<Grade> grade() {
+        return grade;
+    }
+
     // ------------------------------------------------------------------ speed track
 
     public List<SpeedKey> speedKeys() {
@@ -252,6 +258,7 @@ public final class Timeline {
         t.speedKeys.addAll(speedKeys);
         lens.copyInto(t.lens);
         shake.copyInto(t.shake);
+        grade.copyInto(t.grade);
         t.markers.addAll(markers);
         t.inMs = inMs;
         t.outMs = outMs;

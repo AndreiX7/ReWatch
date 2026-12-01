@@ -35,6 +35,7 @@ public final class Theme {
     public static final int KEYFRAME_SELECTED = 0xFFFFFFFF;
     public static final int LENS = 0xFF7FB0FF;
     public static final int SHAKE = 0xFF6FD3A8;
+    public static final int GRADE = 0xFFFF8FC8;
     public static final int IMPACT = 0xFFFF9466;
     public static final int SPEED = 0xFFB59CFF;
     public static final int MARKER = 0xFFC792EA;

@@ -30,6 +30,7 @@ public final class ReWatch {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterShadersEvent event) -> {
             try {
                 com.wendify.rewatch.render.DepthOfField.registerShader(event);
+                com.wendify.rewatch.render.ColorGrade.registerShader(event);
             } catch (java.io.IOException e) {
                 LOGGER.error("Could not load the depth of field shader", e);
             }
