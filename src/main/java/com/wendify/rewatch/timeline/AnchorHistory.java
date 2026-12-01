@@ -27,6 +27,11 @@ public final class AnchorHistory {
         }
     }
 
+    /** Forgets everything from this tick on (it was seen wrongly and will be seen again). */
+    public void forgetFrom(long tick) {
+        samples.tailMap(tick, true).clear();
+    }
+
     public boolean has(long tick) {
         return samples.containsKey(tick);
     }

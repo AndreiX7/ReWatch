@@ -109,6 +109,14 @@ public final class ReplaySession {
     private int deliveryDepth;
     private long decodeErrors;
     private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
+    /**
+     * The replay time each entity's position last came from the recording (when it appeared or the server placed it).
+     * Arrows, dropped items and the like move by themselves between those; skipping ahead does not run the game's
+     * ticks, so they are moved on afterwards (see {@link #catchUp}).
+     */
+    private final it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap placedAt = new it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap();
+    /** The replay time of the packet being handed over. */
+    private double deliveringMs;
     /** Seek requested from the UI; applied at the next tick. */
     private double pendingSeek = Double.NaN;
     private int seekTasks;
@@ -393,6 +401,7 @@ public final class ReplaySession {
                 PacketRecord record = lookahead;
                 lookahead = null;
                 recordsRead++;
+                deliveringMs = record.timeMs();
                 boolean quiet = fastForward && record.timeMs() < target - QUIET_SKIP_MARGIN_MS;
                 deliver(record, quiet);
                 if (closing) {
@@ -464,6 +473,7 @@ public final class ReplaySession {
                 ReWatch.LOGGER.warn("A replayed {} failed: {}", packet.getClass().getSimpleName(), t.toString());
             }
         }
+        notePlaced(packet);
         // Explosions push "the player": the camera must not be blown away.
         if (packet instanceof ClientboundExplodePacket && mc.player != null && velocity != null) {
             mc.player.setDeltaMovement(velocity);
@@ -478,8 +488,10 @@ public final class ReplaySession {
             return;
         }
         if (target >= timeMs) {
+            double from = timeMs;
             deliverUpTo(target, true);
             timeMs = target;
+            catchUp(from, target);
             return;
         }
         SnapshotStore.Snapshot snapshot = snapshots.latestAtOrBefore(target);
@@ -488,8 +500,62 @@ public final class ReplaySession {
             return;
         }
         restore(snapshot);
+        double from = timeMs;
         deliverUpTo(target, true);
         timeMs = target;
+        catchUp(from, target);
+    }
+
+    /** Notes when a packet put an entity somewhere, for {@link #catchUp}. */
+    private void notePlaced(Packet<?> packet) {
+        if (packet instanceof net.minecraft.network.protocol.game.ClientboundAddEntityPacket add) {
+            placedAt.put(add.getId(), deliveringMs);
+        } else if (packet instanceof net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket teleport) {
+            placedAt.put(teleport.getId(), deliveringMs);
+        } else if (packet instanceof net.minecraft.network.protocol.game.ClientboundMoveEntityPacket move && move.hasPosition()
+                && mc.level != null) {
+            Entity e = move.getEntity(mc.level);
+            if (e != null) {
+                placedAt.put(e.getId(), deliveringMs);
+            }
+        }
+    }
+
+    /**
+     * After skipping from {@code from} to {@code target}: things the game moves by itself (arrows, thrown items,
+     * dropped items, falling blocks, lit TNT) stood still while the recording was skipped through, so they are now
+     * behind where they were. Each is run through the ticks it missed since the recording last placed it.
+     */
+    private void catchUp(double from, double target) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        List<Entity> movers = new ArrayList<>();
+        for (Entity e : level.entitiesForRendering()) {
+            if ((e instanceof net.minecraft.world.entity.projectile.Projectile || e instanceof net.minecraft.world.entity.item.ItemEntity
+                    || e instanceof net.minecraft.world.entity.item.FallingBlockEntity
+                    || e instanceof net.minecraft.world.entity.item.PrimedTnt) && !e.isPassenger()) {
+                movers.add(e);
+            }
+        }
+        for (Entity e : movers) {
+            double since = Math.max(from, placedAt.getOrDefault(e.getId(), from));
+            int missed = (int) Math.min(100, Math.round((target - since) / TICK_MS));
+            AnchorHistory history = anchors.get(e.getUUID());
+            if (history != null && missed > 0) {
+                // Where it was seen while it was behind is wrong: it is seen again from here.
+                history.forgetFrom((long) Math.floor(since / TICK_MS));
+            }
+            for (int i = 0; i < missed && !e.isRemoved(); i++) {
+                try {
+                    level.tickNonPassenger(e);
+                } catch (Throwable t) {
+                    ReWatch.LOGGER.debug("Could not move {} on after a seek", e, t);
+                    break;
+                }
+            }
+        }
     }
 
     private void restore(SnapshotStore.Snapshot snapshot) {
@@ -498,6 +564,8 @@ public final class ReplaySession {
             return;
         }
         clearWorld(content);
+        placedAt.clear();
+        deliveringMs = snapshot.timeMs();
         for (Packet<?> packet : content) {
             if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundPlayerPositionPacket) {
                 continue;
@@ -732,12 +800,21 @@ public final class ReplaySession {
             double[] own = ownHeading(e);
             yaw = before != null ? before[3] : own[0];
             pitch = before != null ? before[4] : own[1];
-            if (horizontal > 1e-3) {
-                yaw = Math.toDegrees(Math.atan2(-dx, dz));
-            }
-            if (projectile && (horizontal > 1e-3 || Math.abs(dy) > 1e-3)) {
-                pitch = -Math.toDegrees(Math.atan2(dy, horizontal));
-            } else if (!projectile) {
+            if (projectile) {
+                // Arrows and the like: the way they fly. Their position is snapped to the server's now and then,
+                // which would jolt a heading worked out from how far they moved; their velocity does not jump.
+                Vec3 v = e.getDeltaMovement();
+                double speed = Math.sqrt(v.x * v.x + v.z * v.z);
+                if (speed > 1e-3) {
+                    yaw = Math.toDegrees(Math.atan2(-v.x, v.z));
+                }
+                if (speed > 1e-3 || Math.abs(v.y) > 1e-3) {
+                    pitch = -Math.toDegrees(Math.atan2(v.y, speed));
+                }
+            } else {
+                if (horizontal > 1e-3) {
+                    yaw = Math.toDegrees(Math.atan2(-dx, dz));
+                }
                 pitch = 0;
             }
             yawOld = yaw;
