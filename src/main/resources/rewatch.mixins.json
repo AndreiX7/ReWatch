@@ -8,7 +8,11 @@
     "ClientPlayerSpectatorMixin",
     "ConnectionMixin",
     "FogRendererMixin",
+    "LocalPlayerSoundMixin",
     "MinecraftBlitMixin",
+    "OwnSoundsMixin",
+    "ServerSoundPacketMixin",
+    "SoundEngineMixin",
     "TimerMixin"
   ],
   "injectors": {

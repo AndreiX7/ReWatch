@@ -60,6 +60,8 @@ public final class ExportSettings {
     public boolean waitForChunks = true;
     /** A 360° video: equirectangular, twice as wide as high, tagged so players let viewers look around. */
     public boolean spherical;
+    /** Give the video the sounds of the replay, heard from the camera. */
+    public boolean sound = true;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 

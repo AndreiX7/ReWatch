@@ -44,6 +44,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Presets from 720p to 4K, plus vertical and square. Any size and frame rate.
 - GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
 - **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
+- **Sound**: videos get the replay's sounds as the camera hears them. Nearer sounds are louder, and left and right follow the way the camera faces. Slow motion slows sounds down and lowers their pitch; speed-ups raise it. The mix follows the game's volume sliders (blocks, creatures, weather and so on); music is left out. Switch it off with Sound in the export window. Image sequences get a `sound.wav` beside the frames.
 - **Depth of field** is rendered with more samples for the video than in the editor.
 - **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll (zoom, focus and shake do not apply).
 - While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
@@ -130,8 +131,8 @@ The settings in `config/rewatch-client.toml` can also be changed in game under M
 
 ## Known limits
 
-- No sound in videos yet.
-- Some of your own client-side effects are not recorded: your footsteps, other local sounds, and block-breaking cracks. Everything the server sends is recorded, including other players' versions of these.
+- Your own block-breaking cracks are not recorded. Recordings made with earlier builds also miss your own footsteps and the other sounds you made yourself.
+- Sounds that were already playing when an export starts (a long looping sound, for example) are not in the video.
 - Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped.
 - 360° videos with a shader pack: each of the six views is rendered wider than needed and only its middle is used, which hides the pack's edge darkening (vignette) at the seams. Effects that depend on the whole screen, like lens flares and screen-space reflections, can still differ slightly between neighbouring views; turn them off in the pack's settings if a seam shows.
 

@@ -16,6 +16,7 @@ import com.wendify.rewatch.timeline.TimeMap;
 import com.wendify.rewatch.timeline.Timeline;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -89,6 +90,9 @@ public final class ExportJob {
     @Nullable
     private TextureTarget preview;
     private int renderedFace;
+    /** The sounds heard while rendering, for the soundtrack; null when the video has no sound. */
+    @Nullable
+    private final SoundCapture sounds;
 
     private Phase phase = Phase.SEEKING;
     private long phaseStarted = Util.getMillis();
@@ -152,6 +156,7 @@ public final class ExportJob {
         this.savedHideGui = mc.options.hideGui;
         this.savedFramerate = mc.options.framerateLimit().get();
         this.savedVsync = mc.options.enableVsync().get();
+        this.sounds = settings.sound ? SoundCapture.start(settings.fps) : null;
     }
 
     // ------------------------------------------------------------------ public API
@@ -439,6 +444,9 @@ public final class ExportJob {
                     ticksIssued = 0;
                     targetSet = false;
                     session.setPaused(false);
+                    if (sounds != null) {
+                        sounds.setListening(true);
+                    }
                 }
             }
             case RENDERING -> renderingFrameEnd();
@@ -466,6 +474,9 @@ public final class ExportJob {
         }
         if (settings.waitForChunks && !worldSettled() && Util.getMillis() - holdingSince < FRAME_SETTLE_TIMEOUT_MS) {
             return; // render the same moment again once the world has caught up
+        }
+        if (sounds != null && subIndex == 0) {
+            sounds.frame();
         }
         capture(target);
         targetSet = false;
@@ -611,8 +622,19 @@ public final class ExportJob {
 
     // ------------------------------------------------------------------ ending
 
+    /** Every game tick (end of tick) while exporting. */
+    public static void onTick() {
+        ExportJob job = running;
+        if (job != null && job.sounds != null && job.phase == Phase.RENDERING) {
+            job.sounds.tick();
+        }
+    }
+
     private void restore() {
         running = null;
+        if (sounds != null) {
+            sounds.stop();
+        }
         mc.options.hideGui = savedHideGui;
         mc.options.framerateLimit().set(savedFramerate);
         mc.options.enableVsync().set(savedVsync);
@@ -644,7 +666,14 @@ public final class ExportJob {
                 if (writerError != null) {
                     throw new IOException(writerError.getMessage(), writerError);
                 }
-                return sink.finish();
+                Path wav = soundtrack();
+                try {
+                    return sink.finish(wav);
+                } finally {
+                    if (wav != null) {
+                        Files.deleteIfExists(wav);
+                    }
+                }
             } catch (Exception e) {
                 throw new RuntimeException(e.getMessage(), e);
             }
@@ -672,6 +701,28 @@ public final class ExportJob {
                 mc.setScreen(new EditorScreen());
             }
         }));
+    }
+
+    /** Mixes the soundtrack into a WAV file next to the video; null if there is none or it could not be made. */
+    @Nullable
+    private Path soundtrack() {
+        if (sounds == null || sounds.soundCount() == 0) {
+            return null;
+        }
+        try {
+            float[] samples = sounds.mix(timeMap, totalFrames * 1000.0 / settings.fps);
+            if (SoundMix.isSilent(samples)) {
+                return null;
+            }
+            Path wav = Files.createTempFile("rewatch-sound", ".wav");
+            wav.toFile().deleteOnExit();
+            SoundMix.writeWav(wav, samples);
+            ReWatch.LOGGER.info("Soundtrack: {} sounds", sounds.soundCount());
+            return wav;
+        } catch (Throwable t) {
+            ReWatch.LOGGER.warn("Could not make the soundtrack; the video has no sound", t);
+            return null;
+        }
     }
 
     private void cancel() {

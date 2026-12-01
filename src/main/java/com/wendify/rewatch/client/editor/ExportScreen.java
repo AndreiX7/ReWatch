@@ -140,7 +140,7 @@ public final class ExportScreen extends Screen {
 
     private List<Component> toggleLabels() {
         return List.of(Component.translatable("rewatch.export.hud"), Component.translatable("rewatch.export.wait"),
-                Component.translatable("rewatch.export.spherical"));
+                Component.translatable("rewatch.export.spherical"), Component.translatable("rewatch.export.sound"));
     }
 
     private int toggleLines(int w) {
@@ -331,8 +331,10 @@ public final class ExportScreen extends Screen {
             }
             rebuildWidgets();
         }), "rewatch.export.spherical.tip");
+        Toggle sound = tip(new Toggle(0, y, Component.translatable("rewatch.export.sound"), settings.sound,
+                v -> settings.sound = v), "rewatch.export.sound.tip");
         int ty = y;
-        for (Toggle t : List.of(hud, wait, sphere)) {
+        for (Toggle t : List.of(hud, wait, sphere, sound)) {
             if (tx > x && tx + t.getWidth() > x + w) {
                 tx = x;
                 ty += 16;

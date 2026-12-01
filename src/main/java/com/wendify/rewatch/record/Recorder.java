@@ -219,6 +219,21 @@ public final class Recorder {
         }
     }
 
+    /** A packet made up on the client (the player's own sounds), written as if the server had sent it. */
+    void recordOwn(Packet<?> packet) {
+        ProtocolInfo<?> protocol = connection.getInboundProtocol();
+        if (state != State.RECORDING || protocol == null || protocol.id() != ConnectionProtocol.PLAY) {
+            return;
+        }
+        try {
+            writer.write(new PacketRecord(timeMs(), PacketRecord.PHASE_PLAY, PacketCodec.encode(protocol, packet)));
+        } catch (Throwable t) {
+            if (skipped++ < 5) {
+                ReWatch.LOGGER.warn("Could not record own sound: {}", t.toString());
+            }
+        }
+    }
+
     /** Milliseconds of recording so far, not counting time the singleplayer game was paused. */
     public int timeMs() {
         if (startNanos == 0) {

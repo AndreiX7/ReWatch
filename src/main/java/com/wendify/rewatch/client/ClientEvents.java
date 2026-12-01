@@ -74,6 +74,7 @@ public final class ClientEvents {
         if (recorder != null) {
             recorder.tick();
         }
+        ExportJob.onTick();
         ReplaySession session = ReplaySession.current();
         if (session == null) {
             handleRecordingKeys(mc);

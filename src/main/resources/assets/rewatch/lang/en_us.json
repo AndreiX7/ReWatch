@@ -368,5 +368,7 @@
   "rewatch.grade.lut.none": "No LUT",
   "rewatch.grade.lut.open_folder": "Open LUT folder",
   "rewatch.grade.lut.empty": "Put .cube files in the folder",
-  "rewatch.grade.lut.problem": "LUT can't be used: %s"
+  "rewatch.grade.lut.problem": "LUT can't be used: %s",
+  "rewatch.export.sound": "Sound",
+  "rewatch.export.sound.tip": "Give the video the replay's sounds, heard from where the camera is: nearer is louder, left and right follow the camera. Slow motion slows the sounds down and lowers them too. The game's volume sliders (blocks, creatures, weather...) set the mix; music is left out."
 }

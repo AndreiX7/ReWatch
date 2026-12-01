@@ -14,13 +14,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
+import org.jetbrains.annotations.Nullable;
 
 /** Where finished frames go: an FFmpeg process making the video, or numbered PNG files. Frames are RGBA, bottom row first. */
 public interface FrameSink {
     void write(byte[] rgba) throws IOException;
 
-    /** Finishes the file; returns what was written. */
-    Path finish() throws IOException;
+    /** Finishes the file, with the soundtrack if there is one (a WAV file); returns what was written. */
+    Path finish(@Nullable Path audio) throws IOException;
 
     /** Stops and removes what was written so far. */
     void abort();
@@ -34,6 +35,7 @@ public interface FrameSink {
 
     /** Pipes raw frames into FFmpeg, which encodes them. */
     final class Ffmpeg implements FrameSink {
+        private final Path exe;
         private final Process process;
         private final OutputStream in;
         private final Path output;
@@ -42,6 +44,7 @@ public interface FrameSink {
         private final boolean spherical;
 
         Ffmpeg(Path exe, ExportSettings s, ExportSettings.Encoder encoder, Path output) throws IOException {
+            this.exe = exe;
             this.output = output;
             this.spherical = s.spherical;
             List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-hide_banner", "-loglevel", "warning", "-y",
@@ -111,7 +114,7 @@ public interface FrameSink {
         }
 
         @Override
-        public Path finish() throws IOException {
+        public Path finish(@Nullable Path audio) throws IOException {
             in.close();
             try {
                 if (!process.waitFor(10, TimeUnit.MINUTES)) {
@@ -130,6 +133,9 @@ public interface FrameSink {
             if (!warnings.isEmpty()) {
                 ReWatch.LOGGER.info("FFmpeg said: {}", warnings);
             }
+            if (audio != null) {
+                addAudio(audio);
+            }
             if (spherical) {
                 try {
                     SphericalMetadata.inject(output);
@@ -138,6 +144,37 @@ public interface FrameSink {
                 }
             }
             return output;
+        }
+
+        /** Puts the soundtrack into the finished video; the picture is copied as it is. */
+        private void addAudio(Path audio) throws IOException {
+            Path withSound = output.resolveSibling(output.getFileName() + ".sound.mp4");
+            List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", output.toString(), "-i", audio.toString(), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "192k"));
+            if (!spherical) {
+                cmd.addAll(List.of("-movflags", "+faststart"));
+            }
+            cmd.addAll(List.of("-metadata", "comment=Made with ReWatch", withSound.toString()));
+            Process mux = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            String said;
+            try (InputStream out = mux.getInputStream()) {
+                said = new String(out.readAllBytes(), StandardCharsets.UTF_8).trim();
+            }
+            try {
+                if (!mux.waitFor(10, TimeUnit.MINUTES) || mux.exitValue() != 0) {
+                    mux.destroyForcibly();
+                    Files.deleteIfExists(withSound);
+                    // The video is fine without sound; say why it has none.
+                    ReWatch.LOGGER.warn("Could not add the sound to {}: {}", output, said);
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Files.deleteIfExists(withSound);
+                throw new IOException("Interrupted while adding the sound", e);
+            }
+            Files.move(withSound, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
 
         @Override
@@ -197,7 +234,11 @@ public interface FrameSink {
         }
 
         @Override
-        public Path finish() {
+        public Path finish(@Nullable Path audio) throws IOException {
+            if (audio != null) {
+                // Editing software lines the sound up with the frames.
+                Files.copy(audio, dir.resolve("sound.wav"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
             return dir;
         }
 
