@@ -18,6 +18,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Play, pause and change speed from 0.05× to 16×.
 - Seek anywhere. Snapshots taken during playback make going back fast.
 - Fly a free camera, tilt it (roll), zoom it (field of view), or watch through any player's or mob's eyes.
+- **Depth of field** like a real lens: set the focus distance and f-stop, click anything to focus on it, keep a player or mob in focus as it moves, or autofocus on the middle of the picture. Zooming in blurs more, as on a real camera. Open the lens panel with the ◎ button.
 
 **Camera editor** (press M)
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
@@ -25,6 +26,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
 - **Look at** or **follow** a player or mob, and an **orbit** button that circles one.
+- Focus and aperture are keyframed too, so focus pulls (from a player to the background, say) blend smoothly.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
 - Several timelines (cameras) per recording, each with its own export range.
 - Time of day and weather can be changed per timeline.
@@ -36,7 +38,8 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Presets from 720p to 4K, plus vertical and square. Any size and frame rate.
 - GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
 - **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
-- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll.
+- **Depth of field** is rendered with more samples for the video than in the editor.
+- **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll (zoom and focus do not apply).
 - While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
 
 ## Installing
@@ -80,7 +83,9 @@ All keys can be changed under Options → Controls → Key Binds → ReWatch.
 | | ↑ / ↓ | Faster / slower |
 | | Z / C | Roll left / right |
 | | − / = | Zoom in / out (field of view) |
-| | R | Reset roll and zoom |
+| | , / . | Focus nearer / farther |
+| | B | Focus on what is in the middle of the view |
+| | R | Reset roll, zoom and focus |
 | | I / O | Set the export start / end |
 | | N | Add a marker |
 | | G | Watch through the player or mob you look at |

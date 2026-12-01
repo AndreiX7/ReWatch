@@ -116,6 +116,16 @@ public final class TimelineJson {
             if (k.follow != null) {
                 j.addProperty("follow", k.follow.toString());
             }
+            if (k.focus != null) {
+                JsonObject f = new JsonObject();
+                f.addProperty("mode", k.focus.mode().id());
+                f.addProperty("distance", k.focus.distance());
+                f.addProperty("fStop", k.focus.fStop());
+                if (k.focus.target() != null) {
+                    f.addProperty("target", k.focus.target().toString());
+                }
+                j.add("focus", f);
+            }
             if (k.label != null) {
                 j.addProperty("label", k.label);
             }
@@ -187,6 +197,13 @@ public final class TimelineJson {
                 }
                 if (j.has("follow")) {
                     k.follow = UUID.fromString(j.get("follow").getAsString());
+                }
+                if (j.has("focus")) {
+                    JsonObject f = j.getAsJsonObject("focus");
+                    k.focus = new Focus(Focus.Mode.byId(f.has("mode") ? f.get("mode").getAsString() : "manual"),
+                            f.has("distance") ? f.get("distance").getAsDouble() : Focus.DEFAULT_DISTANCE,
+                            f.has("fStop") ? f.get("fStop").getAsFloat() : Focus.DEFAULT_F_STOP,
+                            f.has("target") ? UUID.fromString(f.get("target").getAsString()) : null);
                 }
                 if (j.has("label")) {
                     k.label = j.get("label").getAsString();

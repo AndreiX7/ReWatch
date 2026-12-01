@@ -34,6 +34,9 @@ public final class Keybinds {
     public static final KeyMapping ROLL_RIGHT = key("roll_right", GLFW.GLFW_KEY_C, KeyConflictContext.IN_GAME);
     public static final KeyMapping FOV_IN = key("fov_in", GLFW.GLFW_KEY_MINUS, KeyConflictContext.IN_GAME);
     public static final KeyMapping FOV_OUT = key("fov_out", GLFW.GLFW_KEY_EQUAL, KeyConflictContext.IN_GAME);
+    public static final KeyMapping FOCUS_NEARER = key("focus_nearer", GLFW.GLFW_KEY_COMMA, KeyConflictContext.IN_GAME);
+    public static final KeyMapping FOCUS_FARTHER = key("focus_farther", GLFW.GLFW_KEY_PERIOD, KeyConflictContext.IN_GAME);
+    public static final KeyMapping FOCUS_HERE = key("focus_here", GLFW.GLFW_KEY_B, KeyConflictContext.IN_GAME);
     public static final KeyMapping RESET_VIEW = key("reset_view", GLFW.GLFW_KEY_R, KeyConflictContext.IN_GAME);
     public static final KeyMapping SET_IN = key("set_in", GLFW.GLFW_KEY_I, KeyConflictContext.IN_GAME);
     public static final KeyMapping SET_OUT = key("set_out", GLFW.GLFW_KEY_O, KeyConflictContext.IN_GAME);

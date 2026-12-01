@@ -27,6 +27,13 @@ public final class ReWatch {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         modBus.addListener(Keybinds::register);
         modBus.addListener(ClientEvents::registerLayers);
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterShadersEvent event) -> {
+            try {
+                com.wendify.rewatch.render.DepthOfField.registerShader(event);
+            } catch (java.io.IOException e) {
+                LOGGER.error("Could not load the depth of field shader", e);
+            }
+        });
         NeoForge.EVENT_BUS.register(ClientEvents.class);
     }
 }

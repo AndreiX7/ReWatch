@@ -156,6 +156,11 @@ public final class ExportJob {
 
     // ------------------------------------------------------------------ public API
 
+    /** True while a 360° video is being exported. */
+    public static boolean isSpherical() {
+        return running != null && running.stitcher != null;
+    }
+
     public static boolean isRunning() {
         return running != null;
     }
@@ -357,6 +362,12 @@ public final class ExportJob {
             pose = evaluator.evaluate(at, id -> session.locate(id, partial));
         } else if (stitcher != null) {
             pose = fixedPose;
+        }
+        if (stitcher == null) {
+            // Depth of field: the path's lens, or the free camera's when there is no path. (Not in 360° videos.)
+            double at = phase == Phase.RENDERING ? targetMs : timeMap.startMs();
+            DepthOfField.setFrameLens(pose != null ? DepthOfField.lensAlong(evaluator.timeline(), at, pose, session, partial)
+                    : DepthOfField.liveLens(session, session.camera().currentPose(), partial));
         }
         if (pose == null) {
             return;

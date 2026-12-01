@@ -8,7 +8,10 @@ import com.wendify.rewatch.client.editor.PathRenderer;
 import com.wendify.rewatch.client.editor.ReplayHud;
 import com.wendify.rewatch.client.ui.ReplayBrowserScreen;
 import com.wendify.rewatch.record.Recorder;
+import com.wendify.rewatch.render.DepthOfField;
 import com.wendify.rewatch.render.ExportJob;
+import com.wendify.rewatch.timeline.Focus;
+import com.wendify.rewatch.timeline.Lens;
 import com.wendify.rewatch.replay.ReplayCamera;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.CameraPose;
@@ -150,6 +153,18 @@ public final class ClientEvents {
         while (Keybinds.RESET_VIEW.consumeClick()) {
             camera.resetRollAndFov();
         }
+        while (Keybinds.FOCUS_HERE.consumeClick()) {
+            // Focus on what is in the middle of the view (keeping the aperture).
+            DepthOfField.Pick pick = DepthOfField.pick(0.5, 0.5);
+            if (pick == null) {
+                mc.gui.setOverlayMessage(Component.translatable("rewatch.focus.nothing"), false);
+            } else {
+                Focus f = camera.focus();
+                camera.setFocus(f == null ? Focus.manual(pick.distance())
+                        : f.withMode(Focus.Mode.MANUAL).withDistance(pick.distance()));
+                mc.gui.setOverlayMessage(focusMessage(camera.focus()), false);
+            }
+        }
         while (Keybinds.SET_IN.consumeClick()) {
             editor.setIn(Math.round(session.timeMs()));
             mc.gui.setOverlayMessage(Component.translatable("rewatch.range.in", ReplaySession.formatTime(session.timeMs())), false);
@@ -188,6 +203,37 @@ public final class ClientEvents {
     /** Degrees of field of view per second while a zoom key is held. */
     private static final float ZOOM_SPEED = 30F;
     private static long lastHeldKeysNanos;
+    /** How fast held focus keys move the focus: e to this power, per second. */
+    private static final float FOCUS_SPEED = 1.2F;
+
+    /** Where the camera is focused now, in blocks, for keys that start from it. */
+    private static double currentFocusDistance(ReplayCamera camera, @org.jetbrains.annotations.Nullable Focus f) {
+        if (f != null && f.mode() == Focus.Mode.MANUAL) {
+            return f.distance();
+        }
+        DepthOfField.Pick pick = DepthOfField.pick(0.5, 0.5);
+        return pick != null ? pick.distance() : f != null ? f.distance() : Focus.DEFAULT_DISTANCE;
+    }
+
+    public static Component focusMessage(@org.jetbrains.annotations.Nullable Focus f) {
+        if (f == null) {
+            return Component.translatable("rewatch.focus.off");
+        }
+        String fStop = formatFStop(f.fStop());
+        return switch (f.mode()) {
+            case MANUAL -> Component.translatable("rewatch.focus.manual", formatDistance(f.distance()), fStop);
+            case TARGET -> Component.translatable("rewatch.focus.target", fStop);
+            case CENTER -> Component.translatable("rewatch.focus.center", fStop);
+        };
+    }
+
+    public static String formatDistance(double blocks) {
+        return blocks < 10 ? String.format(java.util.Locale.ROOT, "%.2f", blocks) : String.format(java.util.Locale.ROOT, "%.1f", blocks);
+    }
+
+    public static String formatFStop(float fStop) {
+        return fStop < 10 ? String.format(java.util.Locale.ROOT, "%.1f", fStop) : String.format(java.util.Locale.ROOT, "%.0f", fStop);
+    }
 
     /**
      * Held keys roll and zoom the camera. Done every frame by the time since the last one (not every tick), so the
@@ -208,6 +254,15 @@ public final class ClientEvents {
         float zoom = (Keybinds.FOV_OUT.isDown() ? 1 : 0) - (Keybinds.FOV_IN.isDown() ? 1 : 0);
         if (zoom != 0) {
             camera.addFov(zoom * ZOOM_SPEED * seconds);
+        }
+        float pull = (Keybinds.FOCUS_FARTHER.isDown() ? 1 : 0) - (Keybinds.FOCUS_NEARER.isDown() ? 1 : 0);
+        if (pull != 0) {
+            // Focus moves by a steady share of its distance, so it is as easy to set at 1 block as at 100.
+            Focus f = camera.focus();
+            double from = f == null || f.mode() != Focus.Mode.MANUAL ? currentFocusDistance(camera, f) : f.distance();
+            Focus base = f == null ? Focus.manual(from) : f.withMode(Focus.Mode.MANUAL);
+            camera.setFocus(base.withDistance(from * Math.exp(pull * FOCUS_SPEED * seconds)));
+            mc.gui.setOverlayMessage(focusMessage(camera.focus()), false);
         }
     }
 
@@ -435,11 +490,15 @@ public final class ClientEvents {
         EditorState editor = EditorState.get();
         Environment.apply(editor.timeline());
         applyHeldKeys(Minecraft.getInstance(), session, editor);
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         if (editor.isPreviewing()) {
-            float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
             double renderTime = session.timeMs() - 50 + partial * 50;
             CameraPose pose = editor.poseAt(renderTime, partial);
             session.camera().force(pose);
+            DepthOfField.setFrameLens(pose == null ? Lens.SHARP
+                    : DepthOfField.lensAlong(editor.timeline(), renderTime, pose, session, partial));
+        } else {
+            DepthOfField.setFrameLens(DepthOfField.liveLens(session, session.camera().currentPose(), partial));
         }
     }
 
@@ -463,6 +522,9 @@ public final class ClientEvents {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS && ReplaySession.isActive()
                 && !ExportJob.isRunning()) {
             PathRenderer.render(event);
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL && ReplaySession.isActive()) {
+            com.wendify.rewatch.render.DepthOfField.afterLevel(event);
         }
     }
 

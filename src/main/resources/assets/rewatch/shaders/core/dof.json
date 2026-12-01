@@ -1,0 +1,17 @@
+{
+    "vertex": "rewatch:dof",
+    "fragment": "rewatch:dof",
+    "samplers": [
+        { "name": "SceneSampler" },
+        { "name": "DepthSampler" }
+    ],
+    "uniforms": [
+        { "name": "InvProj", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "TexelSize", "type": "float", "count": 2, "values": [ 0.001, 0.001 ] },
+        { "name": "FocusFixed", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "FocusCentre", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "BlurScale", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "MaxBlur", "type": "float", "count": 1, "values": [ 16.0 ] },
+        { "name": "RadiusStep", "type": "float", "count": 1, "values": [ 0.5 ] }
+    ]
+}

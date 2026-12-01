@@ -2,6 +2,7 @@ package com.wendify.rewatch.replay;
 
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.timeline.CameraPose;
+import com.wendify.rewatch.timeline.Focus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
@@ -19,6 +20,9 @@ public final class ReplayCamera {
     private float roll;
     private float fov = CameraPose.DEFAULT_FOV;
     private boolean fovOverridden;
+    /** The free camera's focus (null: everything sharp). A camera path brings its own. */
+    @Nullable
+    private Focus focus;
     /** When set, the pose for the frame being drawn (path preview and export), replacing free flight. */
     @Nullable
     private CameraPose forcedPose;
@@ -52,6 +56,7 @@ public final class ReplayCamera {
         roll = 0;
         fov = CameraPose.DEFAULT_FOV;
         fovOverridden = false;
+        focus = null;
         forcedPose = null;
         spectating = null;
     }
@@ -92,9 +97,20 @@ public final class ReplayCamera {
         setFov(fov() + delta);
     }
 
+    /** Levels the camera, and resets zoom and focus. */
     public void resetRollAndFov() {
         roll = 0;
         fovOverridden = false;
+        focus = null;
+    }
+
+    @Nullable
+    public Focus focus() {
+        return focus;
+    }
+
+    public void setFocus(@Nullable Focus focus) {
+        this.focus = focus;
     }
 
     public float flySpeed() {

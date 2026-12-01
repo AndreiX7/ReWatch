@@ -177,6 +177,7 @@ public final class EditorState {
         Keyframe existing = timeline().keyframeAt(t);
         beginEdit(existing != null ? "Update keyframe" : "Add keyframe");
         Keyframe k = timeline().addKeyframe(t, pose);
+        k.focus = session.camera().focus();
         selectedKeyframe = k.id;
         changed();
         return k;

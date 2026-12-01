@@ -35,6 +35,9 @@ public final class Keyframe {
      */
     @Nullable
     public UUID follow;
+    /** Depth of field at this keyframe; null keeps everything sharp. */
+    @Nullable
+    public Focus focus;
     /** Optional label shown on the timeline. */
     @Nullable
     public String label;
@@ -53,6 +56,7 @@ public final class Keyframe {
         k.constantSpeed = constantSpeed;
         k.lookAt = lookAt;
         k.follow = follow;
+        k.focus = focus;
         k.label = label;
         return k;
     }

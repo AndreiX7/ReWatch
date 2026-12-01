@@ -4,7 +4,9 @@ import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.client.ui.TextPromptScreen;
 import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.render.DepthOfField;
 import com.wendify.rewatch.timeline.CameraPose;
+import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Easing;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.SpeedKey;
@@ -86,8 +88,14 @@ public final class EditorScreen extends Screen {
     }
 
     private boolean inspectorVisible() {
-        return editor.selected() != null || selectedSpeedKey() != null;
+        return editor.selected() != null || selectedSpeedKey() != null || lensPanel;
     }
+
+    /** The free camera's lens settings are shown in the inspector (when nothing is selected). */
+    private boolean lensPanel;
+    private static final int NO_PICK = -2, LIVE_FOCUS = -1;
+    /** Waiting for a click in the world to set focus: a keyframe's id, or {@link #LIVE_FOCUS} for the free camera. */
+    private int pickingFocusFor = NO_PICK;
 
     @Nullable
     private SpeedKey selectedSpeedKey() {
@@ -126,6 +134,8 @@ public final class EditorScreen extends Screen {
             buildKeyframeInspector(sel);
         } else if (speedSel != null) {
             buildSpeedInspector(speedSel);
+        } else if (lensPanel) {
+            buildLensInspector();
         }
     }
 
@@ -199,6 +209,17 @@ public final class EditorScreen extends Screen {
             editor.snapToTicks = !editor.snapToTicks;
             rebuild();
         }, editor.snapToTicks ? "rewatch.editor.snap.on" : "rewatch.editor.snap.off");
+        rx -= 22;
+        literal("◎", rx, y, 20, b -> {
+            if (editor.selected() != null || selectedSpeedKey() != null) {
+                editor.select(-1);
+                editor.selectSpeedKey(-1);
+                lensPanel = true;
+            } else {
+                lensPanel = !lensPanel;
+            }
+            rebuild();
+        }, "rewatch.editor.lens");
         rx -= 22;
         Timeline active = editor.timeline();
         literal(active.dayTime != null || active.weather != null ? "☀*" : "☀", rx, y, 20,
@@ -348,6 +369,7 @@ public final class EditorScreen extends Screen {
         small("rewatch.inspector.use_view", x, y, half, b -> {
             editor.beginEdit("Update keyframe");
             k.pose = session.camera().currentPose();
+            k.focus = session.camera().focus();
             editor.changed();
         }, "rewatch.inspector.use_view.tip");
         small("rewatch.inspector.go_to", x + half + 2, y, half, b -> goTo(k), "rewatch.inspector.go_to.tip");
@@ -407,6 +429,11 @@ public final class EditorScreen extends Screen {
             rebuild();
         }, "rewatch.inspector.follow.tip");
         y += ROW + 2;
+        y = buildFocusRows(x, y, w, () -> k.focus, f -> {
+            editor.beginEdit("Edit focus");
+            k.focus = f;
+            editor.changed();
+        }, k.id, k);
         small("rewatch.inspector.orbit", x, y, half, b -> makeOrbit(k), "rewatch.inspector.orbit.tip");
         Button delete = small("rewatch.inspector.delete", x + half + 2, y, half, b -> {
             editor.deleteSelected();
@@ -474,6 +501,112 @@ public final class EditorScreen extends Screen {
         session.camera().release();
         session.camera().setRoll(k.pose.roll());
         session.camera().setFov(k.pose.fov());
+        session.camera().setFocus(k.focus);
+    }
+
+    // ------------------------------------------------------------------ focus
+
+    /** The free camera's lens: focus, aperture and whether the blur shows while editing. */
+    private void buildLensInspector() {
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = TOP_H + 18;
+        y = buildFocusRows(x, y, w, () -> session.camera().focus(), f -> session.camera().setFocus(f), LIVE_FOCUS, null);
+        small(DepthOfField.livePreview() ? "rewatch.inspector.dof_preview.on" : "rewatch.inspector.dof_preview.off", x, y, w, b -> {
+            DepthOfField.setLivePreview(!DepthOfField.livePreview());
+            rebuild();
+        }, "rewatch.inspector.dof_preview.tip");
+        for (NumberField f : fields) {
+            addRenderableWidget(f.box);
+        }
+    }
+
+    /** Focus mode, click-to-focus, distance and f-stop: two rows. Returns the y below them. */
+    private int buildFocusRows(int x, int y, int w, java.util.function.Supplier<Focus> get,
+                               java.util.function.Consumer<Focus> set, int pickId, @Nullable Keyframe k) {
+        int half = (w - 2) / 2;
+        Focus now = get.get();
+        String mode = now == null ? "off" : now.mode().id();
+        small("rewatch.inspector.focus." + mode, x, y, half, b -> {
+            Focus f = get.get();
+            Focus next;
+            if (f == null) {
+                next = Focus.manual(startingFocusDistance());
+            } else {
+                next = switch (f.mode()) {
+                    case MANUAL -> f.withMode(Focus.Mode.TARGET);
+                    case TARGET -> f.withMode(Focus.Mode.CENTER);
+                    case CENTER -> null;
+                };
+            }
+            set.accept(next);
+            boolean needsTarget = next != null && next.mode() == Focus.Mode.TARGET && next.target() == null
+                    && (k == null || k.lookAt == null || k.lookAt.entity() == null);
+            if (needsTarget) {
+                pickingFocusFor = pickId;
+            }
+            rebuild();
+        }, "rewatch.inspector.focus.tip");
+        boolean picking = pickingFocusFor == pickId;
+        small(picking ? "rewatch.inspector.focus_pick.cancel" : "rewatch.inspector.focus_pick", x + half + 2, y, half, b -> {
+            pickingFocusFor = picking ? NO_PICK : pickId;
+            rebuild();
+        }, "rewatch.inspector.focus_pick.tip");
+        y += ROW + 2;
+        fields.add(new NumberField(x, y, half, "rewatch.inspector.focus_distance", 24, () -> {
+            Focus f = get.get();
+            return f == null ? 0 : f.distance();
+        }, v -> {
+            Focus f = get.get();
+            set.accept(f == null ? Focus.manual(v) : f.withDistance(v));
+        }, 2));
+        fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.f_stop", 14, () -> {
+            Focus f = get.get();
+            return f == null ? Focus.DEFAULT_F_STOP : f.fStop();
+        }, v -> {
+            Focus f = get.get();
+            set.accept((f == null ? Focus.manual(startingFocusDistance()) : f).withFStop((float) v));
+        }, 1));
+        return y + 15;
+    }
+
+    /** Where focus starts when it is turned on: the free camera's focus, else what is in the middle of the view. */
+    private double startingFocusDistance() {
+        Focus live = session.camera().focus();
+        if (live != null) {
+            return live.distance();
+        }
+        DepthOfField.Pick p = DepthOfField.pick(0.5, 0.5);
+        return p != null ? p.distance() : Focus.DEFAULT_DISTANCE;
+    }
+
+    /** A click in the world while picking: focus there (on the entity, in target mode). */
+    private void applyFocusPick(double fx, double fy) {
+        int id = pickingFocusFor;
+        pickingFocusFor = NO_PICK;
+        DepthOfField.Pick p = DepthOfField.pick(fx, fy);
+        Keyframe k = id == LIVE_FOCUS ? null : editor.timeline().keyframe(id);
+        if (p == null || (id != LIVE_FOCUS && k == null)) {
+            flash(Component.translatable("rewatch.focus.nothing"));
+            rebuild();
+            return;
+        }
+        Focus f = k != null ? k.focus : session.camera().focus();
+        Focus next;
+        if (f != null && f.mode() == Focus.Mode.TARGET) {
+            next = p.entity() != null ? f.withTarget(p.entity().getUUID()).withDistance(p.distance()) : f.withDistance(p.distance());
+        } else {
+            next = f == null ? Focus.manual(p.distance()) : f.withMode(Focus.Mode.MANUAL).withDistance(p.distance());
+        }
+        if (k != null) {
+            editor.beginEdit("Edit focus");
+            k.focus = next;
+            editor.changed();
+        } else {
+            session.camera().setFocus(next);
+        }
+        flash(next.mode() == Focus.Mode.TARGET && p.entity() == null ? Component.translatable("rewatch.focus.no_target")
+                : com.wendify.rewatch.client.ClientEvents.focusMessage(next));
+        rebuild();
     }
 
     @Nullable
@@ -645,7 +778,8 @@ public final class EditorScreen extends Screen {
             Keyframe k = editor.selected();
             Component title = k != null
                     ? Component.translatable("rewatch.inspector.keyframe", ReplaySession.formatTime(k.timeMs))
-                    : Component.translatable("rewatch.inspector.speed_key");
+                    : selectedSpeedKey() != null ? Component.translatable("rewatch.inspector.speed_key")
+                    : Component.translatable("rewatch.inspector.lens");
             g.drawString(font, title, ix + 6, TOP_H + 8, Theme.KEYFRAME, false);
         }
 
@@ -683,6 +817,16 @@ public final class EditorScreen extends Screen {
         TIMELINE.render(g, editor, mouseX, mouseY, easingMenu == null && contextMenu == null);
         renderTimelineTooltip(g, mouseX, mouseY);
 
+        if (pickingFocusFor != NO_PICK) {
+            Focus f = pickingFocusFor == LIVE_FOCUS ? session.camera().focus()
+                    : editor.timeline().keyframe(pickingFocusFor) == null ? null : editor.timeline().keyframe(pickingFocusFor).focus;
+            Component hint = Component.translatable(f != null && f.mode() == Focus.Mode.TARGET
+                    ? "rewatch.focus.pick_target" : "rewatch.focus.picking");
+            int hw = font.width(hint) + 16;
+            int hx = (width - hw) / 2, hy = TOP_H + 30;
+            Theme.panel(g, hx, hy, hw, 18);
+            g.drawString(font, hint, hx + 8, hy + 5, Theme.PLAYHEAD, false);
+        }
         if (toast != null && net.minecraft.Util.getMillis() < toastUntil) {
             int w = font.width(toast) + 16;
             int x = (width - w) / 2, y = TOP_H + 8;
@@ -883,6 +1027,10 @@ public final class EditorScreen extends Screen {
             return TIMELINE.mouseClicked(editor, mx, my, button);
         }
         boolean overWorld = my > TOP_H && my < bottomTop() && !(inspectorVisible() && mx >= inspectorX());
+        if (overWorld && button == 0 && pickingFocusFor != NO_PICK) {
+            applyFocusPick(mx / width, my / height);
+            return true;
+        }
         if (overWorld && button == 1) {
             // Fly: hand the mouse and keys to the game until the right button is released.
             editor.stopPreview();
@@ -965,6 +1113,11 @@ public final class EditorScreen extends Screen {
                 return true;
             }
             return super.keyPressed(key, scan, mods);
+        }
+        if (pickingFocusFor != NO_PICK && key == GLFW.GLFW_KEY_ESCAPE) {
+            pickingFocusFor = NO_PICK;
+            rebuild();
+            return true;
         }
         if (contextMenu != null || easingMenu != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
