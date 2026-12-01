@@ -622,6 +622,8 @@ public final class EditorScreen extends Screen {
 
     /** Opens the entity list for a keyframe, first going to its time so the list shows what is there then. */
     private void openPicker(Keyframe k, int buttonY) {
+        // The list is of what is there at the keyframe's moment: hold the replay there.
+        session.setPaused(true);
         if (Math.abs(session.timeMs() - k.timeMs) > 25) {
             goTo(k);
         }

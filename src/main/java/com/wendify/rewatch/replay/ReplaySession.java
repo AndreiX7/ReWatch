@@ -696,9 +696,22 @@ public final class ReplaySession {
             // the recording has them as they tick, so take that place. What playing recorded is never replaced.
             if (!history.has(tick)) {
                 double[] near = history.raw(tick * TICK_MS);
-                boolean heads = e instanceof LivingEntity || e instanceof net.minecraft.world.entity.vehicle.Boat;
-                double heading = heads || near == null ? e.lerpTargetYRot() : near[3];
-                history.put(tick, new double[] {tx, ty, tz, heading, near == null ? 0 : near[4]});
+                double heading = near != null ? near[3] : e.lerpTargetYRot();
+                double tilt = near != null ? near[4] : 0;
+                if (e instanceof LivingEntity || e instanceof net.minecraft.world.entity.vehicle.Boat) {
+                    heading = e.lerpTargetYRot();
+                } else {
+                    // Minecarts, arrows: the way they are moving, as when playing (their own rotation differs).
+                    Vec3 v = e.getDeltaMovement();
+                    double horizontal = Math.sqrt(v.x * v.x + v.z * v.z);
+                    if (horizontal > 1e-3) {
+                        heading = Math.toDegrees(Math.atan2(-v.x, v.z));
+                    }
+                    if (e instanceof net.minecraft.world.entity.projectile.Projectile && (horizontal > 1e-3 || Math.abs(v.y) > 1e-3)) {
+                        tilt = -Math.toDegrees(Math.atan2(v.y, horizontal));
+                    }
+                }
+                history.put(tick, new double[] {tx, ty, tz, heading, tilt});
             }
             return;
         }
