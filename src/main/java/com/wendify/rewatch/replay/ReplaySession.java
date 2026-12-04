@@ -119,6 +119,8 @@ public final class ReplaySession {
     private double deliveringMs;
     /** Seek requested from the UI; applied at the next tick. */
     private double pendingSeek = Double.NaN;
+    /** While the world is being emptied for a snapshot: everything goes, flying arrows included. */
+    private boolean clearing;
     private int seekTasks;
 
     private ReplaySession(Minecraft mc, Path file, RecordingReader reader) throws IOException {
@@ -464,6 +466,13 @@ public final class ReplaySession {
         } else if (packet instanceof ClientboundRespawnPacket respawn) {
             DistantHorizonsSupport.prepare(meta, respawn.commonPlayerSpawnInfo());
         }
+        if (packet instanceof ClientboundRemoveEntitiesPacket remove && !clearing) {
+            packet = keepFlyingArrows(remove);
+            if (packet == null) {
+                return;
+            }
+        }
+        net.minecraft.world.entity.projectile.AbstractArrow heldBack = arrowHeldBack(packet);
         LocalPlayer player = mc.player;
         Vec3 velocity = player == null ? null : player.getDeltaMovement();
         try {
@@ -474,11 +483,92 @@ public final class ReplaySession {
             }
         }
         notePlaced(packet);
+        if (heldBack != null && !heldBack.isRemoved()) {
+            heldBack.setDeltaMovement(arrowSpeeds.get(heldBack.getId()));
+        }
         // Explosions push "the player": the camera must not be blown away.
         if (packet instanceof ClientboundExplodePacket && mc.player != null && velocity != null) {
             mc.player.setDeltaMovement(velocity);
         }
         channel.releaseOutbound();
+    }
+
+    /**
+     * A server stops sending an arrow once it is out of the recording player's range (64 blocks by default), and the
+     * recording then removes it mid-air. Arrows still in flight and not about to hit anything are kept instead: the
+     * game moves them on by itself (drag, gravity, sticking into blocks), so they finish their flight and a camera
+     * attached to one follows it to where it lands. Returns the packet without those arrows, or null if none are left.
+     */
+    @Nullable
+    private ClientboundRemoveEntitiesPacket keepFlyingArrows(ClientboundRemoveEntitiesPacket remove) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return remove;
+        }
+        IntArrayList gone = new IntArrayList();
+        for (int id : remove.getEntityIds()) {
+            if (level.getEntity(id) instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow && stillFlying(level, arrow)) {
+                keptArrows.add(arrow.getUUID());
+            } else {
+                gone.add(id);
+            }
+        }
+        if (gone.size() == remove.getEntityIds().size()) {
+            return remove;
+        }
+        return gone.isEmpty() ? null : new ClientboundRemoveEntitiesPacket(gone);
+    }
+
+    /** The last speed the server gave each arrow, by entity id. */
+    private final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Vec3> arrowSpeeds = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
+
+    /**
+     * Keeps a just-fired arrow's flight right. The server sends the arrow's speed, and its first position update, saying
+     * it has not moved yet, often lands a tick later in the recording. By then the game has already moved the arrow one
+     * tick (slowing it and pulling it down). The update puts it back at the start but leaves it with the slowed speed,
+     * so it falls too fast until the server corrects it a second later, when it jumps up about a block (a bend in the
+     * flight and a jolt for a camera on it). Returns the arrow whose server speed must be given back after such an
+     * update, or null.
+     */
+    @Nullable
+    private net.minecraft.world.entity.projectile.AbstractArrow arrowHeldBack(Packet<?> packet) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return null;
+        }
+        if (packet instanceof net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket motion) {
+            if (level.getEntity(motion.getId()) instanceof net.minecraft.world.entity.projectile.AbstractArrow) {
+                arrowSpeeds.put(motion.getId(), new Vec3(motion.getXa(), motion.getYa(), motion.getZa()));
+            }
+            return null;
+        }
+        if (packet instanceof net.minecraft.network.protocol.game.ClientboundMoveEntityPacket move && move.hasPosition()
+                && move.getXa() == 0 && move.getYa() == 0 && move.getZa() == 0
+                && move.getEntity(level) instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow
+                && !((com.wendify.rewatch.mixin.ArrowAccessor) arrow).rewatch$inGround() && arrowSpeeds.containsKey(arrow.getId())) {
+            return arrow;
+        }
+        return null;
+    }
+
+    /** Arrows kept flying after the server stopped sending them (by UUID, so snapshots that bring them back count too). */
+    private final java.util.Set<UUID> keptArrows = new java.util.HashSet<>();
+
+    /** Whether this arrow is one the replay keeps flying on its own: it cannot hurt anything here, so a hit ends it. */
+    public boolean isKeptArrow(Entity arrow) {
+        return keptArrows.contains(arrow.getUUID());
+    }
+
+    private boolean stillFlying(ClientLevel level, net.minecraft.world.entity.projectile.AbstractArrow arrow) {
+        Vec3 v = arrow.getDeltaMovement();
+        if (arrow.isRemoved() || arrow.isPassenger() || ((com.wendify.rewatch.mixin.ArrowAccessor) arrow).rewatch$inGround()
+                || v.lengthSqr() < 0.01) {
+            return false;
+        }
+        // Removed because it hit something (and was used up) rather than because it went out of range: whatever it is
+        // about to fly into over the next couple of ticks.
+        net.minecraft.world.phys.AABB reach = arrow.getBoundingBox().expandTowards(v.scale(2)).inflate(1.0);
+        return level.getEntities(arrow, reach, e -> e != mc.player && e.isPickable() && !e.isSpectator()).isEmpty();
     }
 
     // ------------------------------------------------------------------ seeking and snapshots
@@ -608,6 +698,7 @@ public final class ReplaySession {
             deliverPacket(new ClientboundRespawnPacket(login.commonPlayerSpawnInfo(), (byte) 0), true);
             return;
         }
+        arrowSpeeds.clear();
         IntArrayList ids = new IntArrayList();
         for (Entity e : level.entitiesForRendering()) {
             if (e != mc.player) {
@@ -615,7 +706,12 @@ public final class ReplaySession {
             }
         }
         if (!ids.isEmpty()) {
-            deliverPacket(new ClientboundRemoveEntitiesPacket(ids), true);
+            clearing = true;
+            try {
+                deliverPacket(new ClientboundRemoveEntitiesPacket(ids), true);
+            } finally {
+                clearing = false;
+            }
         }
         var storage = level.getChunkSource().storage;
         for (int i = 0; i < storage.chunks.length(); i++) {

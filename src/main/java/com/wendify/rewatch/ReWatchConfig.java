@@ -15,6 +15,7 @@ public final class ReWatchConfig {
     public static final ModConfigSpec.BooleanValue FIRST_RUN_TIPS;
     public static final ModConfigSpec.DoubleValue CAMERA_SPEED;
     public static final ModConfigSpec.DoubleValue CAMERA_SMOOTHING;
+    public static final ModConfigSpec.BooleanValue CAMERA_INSTANT_STOP;
     public static final ModConfigSpec.IntValue SNAPSHOT_INTERVAL_SECONDS;
     public static final ModConfigSpec.BooleanValue DOF_PREVIEW;
     public static final ModConfigSpec.BooleanValue GRADE_PREVIEW;
@@ -38,6 +39,8 @@ public final class ReWatchConfig {
                 .defineInRange("cameraSpeed", 1.0, 0.05, 20.0);
         CAMERA_SMOOTHING = b.comment("Smooth (cinematic) free camera movement: 0 is direct, 0.9 is very smooth.")
                 .defineInRange("cameraSmoothing", 0.0, 0.0, 0.95);
+        CAMERA_INSTANT_STOP = b.comment("The free camera flies at full speed while a key is held and stops the moment it is let go (off: it speeds up and drifts to a halt, like creative flight).")
+                .define("cameraInstantStop", true);
         SNAPSHOT_INTERVAL_SECONDS = b.comment("How often playback keeps a world snapshot for fast seeking backwards (seconds; 0 turns it off).")
                 .defineInRange("snapshotIntervalSeconds", 30, 0, 600);
         DOF_PREVIEW = b.comment("Show depth of field (focus blur) while editing. Exported videos always have it.")

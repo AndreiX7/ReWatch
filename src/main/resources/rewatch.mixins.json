@@ -4,10 +4,13 @@
   "package": "com.wendify.rewatch.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "ArrowAccessor",
+    "CameraFlyingMixin",
     "ClientConfigurationAccessor",
     "ClientPlayerSpectatorMixin",
     "ConnectionMixin",
     "FogRendererMixin",
+    "KeptArrowHitMixin",
     "LocalPlayerSoundMixin",
     "MinecraftBlitMixin",
     "OwnSoundsMixin",

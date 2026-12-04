@@ -493,7 +493,9 @@ public final class ClientEvents {
         EditorState editor = EditorState.get();
         Environment.apply(editor.timeline());
         applyHeldKeys(Minecraft.getInstance(), session, editor);
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        // The point in the tick the world's entities are drawn at: while paused (the world frozen) the game draws them at
+        // the end of the tick, so the camera must be there too, or a camera on an arrow trails up to a tick behind it.
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         if (editor.isPreviewing()) {
             double renderTime = session.timeMs() - 50 + partial * 50;
             CameraPose pose = editor.poseAt(renderTime, partial);

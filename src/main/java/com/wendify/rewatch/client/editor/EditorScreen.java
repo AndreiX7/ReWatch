@@ -1041,6 +1041,13 @@ public final class EditorScreen extends Screen {
             rebuild();
         }, "rewatch.inspector.dof_preview.tip").selected(DepthOfField.livePreview());
         y += ROW + 2;
+        boolean instant = ReWatchConfig.CAMERA_INSTANT_STOP.get();
+        small(instant ? "rewatch.inspector.instant_stop.on" : "rewatch.inspector.instant_stop.off", x, y, w, b -> {
+            ReWatchConfig.CAMERA_INSTANT_STOP.set(!ReWatchConfig.CAMERA_INSTANT_STOP.get());
+            ReWatchConfig.CAMERA_INSTANT_STOP.save();
+            rebuild();
+        }, "rewatch.inspector.instant_stop.tip").selected(instant);
+        y += ROW + 2;
         smallIcon("rewatch.inspector.add_lens_key", "key", x, y, w, b -> {
             editor.addLensKeyHere();
             lensPanel = false;
