@@ -826,6 +826,11 @@ public final class ReplaySession {
             public double[] anchor(UUID entity, double timeMs, double smoothing) {
                 return ReplaySession.this.anchor(entity, timeMs, smoothing);
             }
+
+            @Override
+            public double[] anchorSeen(UUID entity, double timeMs, double smoothing) {
+                return ReplaySession.this.anchorSeen(entity, timeMs, smoothing);
+            }
         };
     }
 
@@ -846,6 +851,14 @@ public final class ReplaySession {
             observe(e, history);
         }
         return history == null ? null : history.at(timeMs, smoothing);
+    }
+
+    /** An entity's anchor at a replay time, only when it was seen then (null when that moment is not known yet). */
+    @Nullable
+    public double[] anchorSeen(UUID id, double timeMs, double smoothing) {
+        double[] anchor = anchor(id, timeMs, smoothing);
+        AnchorHistory history = anchors.get(id);
+        return history != null && history.saw(timeMs) ? anchor : null;
     }
 
     /** Records an entity's anchor at the current tick and the one before (its previous position). */

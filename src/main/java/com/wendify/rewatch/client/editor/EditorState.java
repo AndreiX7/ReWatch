@@ -217,7 +217,7 @@ public final class EditorState {
         if (k.attach == null) {
             return k.pose;
         }
-        double[] anchor = anchorOf(k.attach, k.timeMs);
+        double[] anchor = PathEvaluator.heldAnchor(k.attach, k.timeMs, session.locator(1F));
         if (anchor == null) {
             return k.pose;
         }

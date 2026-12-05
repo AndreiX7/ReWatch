@@ -13,6 +13,10 @@ import org.jetbrains.annotations.Nullable;
  * lines. A segment's easing remaps its progress before the curve is read; a hold segment keeps its start pose.
  * Yaw (and roll) are unwrapped first so the camera always turns the short way round.
  * <p>
+ * Nothing moves without keyframes, as in a video editor: before the first keyframe, after the last and through a hold,
+ * the camera is frozen at its keyframe as it is at that keyframe's time, even when the keyframe rides an entity or
+ * looks at one that keeps moving.
+ * <p>
  * Not thread-safe; caches are rebuilt when {@link Timeline#version()} changes.
  */
 public final class PathEvaluator {
@@ -30,6 +34,15 @@ public final class PathEvaluator {
         default double[] anchor(UUID entity, double timeMs, double smoothing) {
             double[] p = locate(entity);
             return p == null ? null : new double[] {p[0], p[1], p[2], 0, 0};
+        }
+
+        /**
+         * Like {@link #anchor}, but only when the entity was actually seen at that time; null when it is not known
+         * (yet), rather than wherever it is now. By default: {@link #anchor}.
+         */
+        @Nullable
+        default double[] anchorSeen(UUID entity, double timeMs, double smoothing) {
+            return anchor(entity, timeMs, smoothing);
         }
     }
 
@@ -62,15 +75,15 @@ public final class PathEvaluator {
             return null;
         }
         if (n == 1 || timeMs <= times[0]) {
-            return resolve(keys.getFirst(), values[0], timeMs, locator);
+            return toPose(held(keys.getFirst(), values[0], times[0], locator));
         }
         if (timeMs >= times[n - 1]) {
-            return resolve(keys.get(n - 1), values[n - 1], timeMs, locator);
+            return toPose(held(keys.get(n - 1), values[n - 1], times[n - 1], locator));
         }
         int i = segmentAt(timeMs);
         Keyframe a = keys.get(i), b = keys.get(i + 1);
         if (a.easing == Easing.HOLD) {
-            return resolve(a, values[i], timeMs, locator);
+            return toPose(held(a, values[i], times[i], locator));
         }
         double u = (timeMs - times[i]) / (double) (times[i + 1] - times[i]);
         double e = a.easing.apply(u, a.curve);
@@ -98,8 +111,8 @@ public final class PathEvaluator {
         }
         applyLookAt(v, a, b, e, locator);
         if (b.keepSubject) {
-            double[] from = resolveChannels(a, values[i], times[i], locator);
-            double[] to = resolveChannels(b, values[i + 1], times[i + 1], locator);
+            double[] from = held(a, values[i], times[i], locator);
+            double[] to = held(b, values[i + 1], times[i + 1], locator);
             double[] subject = subject(a, b, from, locator);
             double ka = size(from, subject), kb = size(to, subject), d = distance(v, subject);
             if (ka > 0 && kb > 0 && d > 1e-3) {
@@ -124,8 +137,8 @@ public final class PathEvaluator {
             return b.pose.fov();
         }
         Keyframe a = keys.get(j - 1);
-        double[] from = resolveChannels(a, values[j - 1], times[j - 1], locator);
-        double[] to = resolveChannels(b, values[j], times[j], locator);
+        double[] from = held(a, values[j - 1], times[j - 1], locator);
+        double[] to = held(b, values[j], times[j], locator);
         double[] subject = subject(a, b, from, locator);
         double ka = size(from, subject), d = distance(to, subject);
         if (ka <= 0 || d < 1e-3) {
@@ -297,6 +310,16 @@ public final class PathEvaluator {
         return anchor != null ? anchor : attach.fallback();
     }
 
+    /**
+     * Where an attached keyframe's entity is at the keyframe's own time: as seen then, else where it was when attached
+     * (never where it is now, so a keyframe ahead of the cursor stays put).
+     */
+    @Nullable
+    public static double[] heldAnchor(Attach attach, double keyMs, @Nullable EntityLocator locator) {
+        double[] anchor = locator == null ? null : locator.anchorSeen(attach.entity(), keyMs, attach.smoothing());
+        return anchor != null ? anchor : attach.fallback();
+    }
+
     /** A keyframe's channels in the world at a time (attached keyframes placed where their entity is then). */
     private static double[] world(double[] v, Keyframe k, double timeMs, @Nullable EntityLocator locator) {
         double[] out = v.clone();
@@ -314,15 +337,27 @@ public final class PathEvaluator {
         return a.attach == null ? b.attach == null : a.attach.sameMount(b.attach);
     }
 
-    private CameraPose resolve(Keyframe k, double[] v, double timeMs, @Nullable EntityLocator locator) {
-        return toPose(resolveChannels(k, v, timeMs, locator));
-    }
-
-    /** A keyframe's channels in the world, turned towards its target when it has one. */
-    private static double[] resolveChannels(Keyframe k, double[] v, double timeMs, @Nullable EntityLocator locator) {
-        double[] out = world(v, k, timeMs, locator);
+    /**
+     * A keyframe's channels in the world as they are at its own time, turned towards its target when it has one: where
+     * its entity and target were then if that is known, else where they were when attached or picked.
+     */
+    private static double[] held(Keyframe k, double[] v, double keyMs, @Nullable EntityLocator locator) {
+        double[] out = v.clone();
+        if (k.attach != null) {
+            double[] anchor = heldAnchor(k.attach, keyMs, locator);
+            if (anchor != null) {
+                Attach.toWorld(anchor, k.attach.turn(), out);
+            }
+        }
         if (k.lookAt != null) {
-            float[] rot = lookRotation(out, targetPosition(k.lookAt, locator));
+            double[] target = null;
+            if (k.lookAt.entity() != null && locator != null) {
+                target = locator.anchorSeen(k.lookAt.entity(), keyMs, 0);
+            }
+            if (target == null) {
+                target = new double[] {k.lookAt.x(), k.lookAt.y(), k.lookAt.z()};
+            }
+            float[] rot = lookRotation(out, target);
             out[YAW] = rot[0];
             out[PITCH] = rot[1];
         }

@@ -135,6 +135,81 @@ class TimelineTest {
         assertEquals(97, p.z(), 1e-9);
     }
 
+    /** A locator for an entity moving along +x at 10 blocks a second, known at every time. */
+    private static PathEvaluator.EntityLocator movingAlongX(UUID who, double nowMs) {
+        return new PathEvaluator.EntityLocator() {
+            @Override
+            public double[] locate(UUID entity) {
+                return entity.equals(who) ? new double[] {nowMs / 100, 60, 0} : null;
+            }
+
+            @Override
+            public double[] anchor(UUID entity, double timeMs, double smoothing) {
+                return entity.equals(who) ? new double[] {timeMs / 100, 60, 0, 0, 0} : null;
+            }
+        };
+    }
+
+    @Test
+    void attachedCameraIsStillOutsideItsKeyframes() {
+        Timeline t = new Timeline();
+        UUID arrow = UUID.randomUUID();
+        Keyframe k = t.addKeyframe(2000, new CameraPose(0, 1, 0, 0, 0, 0, 70));
+        k.attach = new Attach(arrow, "Arrow", false, 0, new double[] {-5, 0, 0, 0, 0});
+        t.touch();
+        PathEvaluator ev = new PathEvaluator(t);
+        // One keyframe: wherever the cursor is, the camera is where the arrow was at the keyframe (x = 20).
+        for (double now : new double[] {0, 1000, 2000, 5000}) {
+            assertEquals(20, ev.evaluate(now, movingAlongX(arrow, now)).x(), 1e-9);
+        }
+        // Not seen at the keyframe's time yet: where it was when attached.
+        PathEvaluator.EntityLocator unseen = new PathEvaluator.EntityLocator() {
+            @Override
+            public double[] locate(UUID entity) {
+                return new double[] {3, 60, 0};
+            }
+
+            @Override
+            public double[] anchorSeen(UUID entity, double timeMs, double smoothing) {
+                return null;
+            }
+        };
+        assertEquals(-5, ev.evaluate(500, unseen).x(), 1e-9);
+    }
+
+    @Test
+    void attachedCameraMovesOnlyBetweenKeyframesAndHolds() {
+        Timeline t = new Timeline();
+        UUID cart = UUID.randomUUID();
+        Keyframe a = t.addKeyframe(1000, new CameraPose(0, 1, 0, 0, 0, 0, 70));
+        Keyframe b = t.addKeyframe(3000, new CameraPose(0, 1, 0, 0, 0, 0, 70));
+        Keyframe c = t.addKeyframe(5000, new CameraPose(0, 1, 0, 0, 0, 0, 70));
+        a.attach = new Attach(cart, "Cart", false, 0, null);
+        b.attach = new Attach(cart, "Cart", false, 0, null);
+        c.attach = new Attach(cart, "Cart", false, 0, null);
+        b.easing = Easing.HOLD;
+        t.touch();
+        PathEvaluator ev = new PathEvaluator(t);
+        assertEquals(10, ev.evaluate(0, movingAlongX(cart, 0)).x(), 1e-9);
+        assertEquals(20, ev.evaluate(2000, movingAlongX(cart, 2000)).x(), 1e-9);
+        assertEquals(30, ev.evaluate(4000, movingAlongX(cart, 4000)).x(), 1e-9);
+        assertEquals(50, ev.evaluate(8000, movingAlongX(cart, 8000)).x(), 1e-9);
+    }
+
+    @Test
+    void aimIsStillOutsideKeyframes() {
+        Timeline t = new Timeline();
+        UUID pig = UUID.randomUUID();
+        Keyframe k = t.addKeyframe(1000, new CameraPose(0, 60, -10, 0, 0, 0, 70));
+        k.lookAt = Keyframe.Target.entity(pig, 0, 60, 0);
+        t.touch();
+        PathEvaluator ev = new PathEvaluator(t);
+        // At the keyframe the pig is at x = 10; later it has walked on, but the view stays as it was.
+        float yaw = ev.evaluate(1000, movingAlongX(pig, 1000)).yaw();
+        assertEquals(yaw, ev.evaluate(4000, movingAlongX(pig, 4000)).yaw(), 1e-4);
+        assertEquals(yaw, ev.evaluate(0, movingAlongX(pig, 0)).yaw(), 1e-4);
+    }
+
     @Test
     void lookAtPointsTheCamera() {
         float[] rot = PathEvaluator.lookRotation(new double[] {0, 0, 0}, new double[] {0, 0, 10});

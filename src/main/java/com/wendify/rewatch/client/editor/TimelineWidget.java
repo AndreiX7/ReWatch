@@ -355,6 +355,14 @@ public final class TimelineWidget {
     private void drawCameraLane(GuiGraphics g, EditorState editor, Timeline t, int top, int h) {
         List<Keyframe> keys = t.keyframes();
         int mid = top + h / 2;
+        if (!keys.isEmpty()) {
+            // Before the first keyframe and after the last the camera does not move: shaded, with a dotted hold line.
+            int left = trackLeft(), right = left + trackWidth();
+            int fx = Math.max(left, Math.min(right, xAt(keys.getFirst().timeMs)));
+            int lx = Math.max(left, Math.min(right, xAt(keys.getLast().timeMs)));
+            heldSpan(g, left, fx, top, h, mid);
+            heldSpan(g, lx, right, top, h, mid);
+        }
         for (int i = 0; i < keys.size() - 1; i++) {
             Keyframe a = keys.get(i), b = keys.get(i + 1);
             int ax = xAt(a.timeMs), bx = xAt(b.timeMs);
@@ -374,6 +382,17 @@ public final class TimelineWidget {
             boolean selected = k.id == editor.selectedId();
             boolean hovered = hover != null && hover.keyframe() == k;
             key(g, xAt(k.timeMs), mid, k.easing, selected, hovered, Theme.KEYFRAME);
+        }
+    }
+
+    /** Time where the camera is held still: darker, with a dotted line. */
+    private static void heldSpan(GuiGraphics g, int from, int to, int top, int h, int mid) {
+        if (to <= from) {
+            return;
+        }
+        g.fill(from, top, to, top + h, 0x38000000);
+        for (int dx = from; dx < to; dx += 4) {
+            g.fill(dx, mid, Math.min(to, dx + 2), mid + 1, 0xFF4A505C);
         }
     }
 

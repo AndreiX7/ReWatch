@@ -40,6 +40,11 @@ public final class AnchorHistory {
         return samples.isEmpty();
     }
 
+    /** Whether the entity was seen around this time: ticks on both sides of it, close together. */
+    public boolean saw(double timeMs) {
+        return blend(timeMs, true) != null;
+    }
+
     /** The anchor at a replay time, with turning and height averaged over the last {@code smoothing} seconds. */
     @Nullable
     public double[] at(double timeMs, double smoothing) {
