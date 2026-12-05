@@ -89,6 +89,9 @@ public final class EditorScreen extends Screen {
     private static final int CURVE_W = 70, CURVE_H = 34;
     private Component toast;
     private long toastUntil;
+    /** Following a shot just attached to, to put its end keyframe where it lands. */
+    @Nullable
+    private RideScout scout;
     private Component inspectorTitle = Component.empty();
     private int inspectorTitleColor = Theme.KEYFRAME;
 
@@ -714,6 +717,50 @@ public final class EditorScreen extends Screen {
         closePicker();
         flash(Component.translatable("rewatch.attach.done", next.name()));
         rebuild();
+        if (RideScout.rides(e)) {
+            // Arrows and other shots: ride it until it lands, with an end keyframe found by playing the flight.
+            editor.stopPreview();
+            scout = new RideScout(k.id, e.getUUID(), next.smoothing(), k.timeMs, session);
+        }
+    }
+
+    private void tickScout() {
+        RideScout s = scout;
+        Keyframe k = editor.timeline().keyframe(s.keyframeId);
+        if (k == null || k.attach == null || !k.attach.entity().equals(s.entity)) {
+            scout = null;
+            s.restore(session);
+            return;
+        }
+        flash(Component.translatable("rewatch.ride.scouting"));
+        RideScout.Result r = s.tick(session);
+        if (r == null) {
+            return;
+        }
+        scout = null;
+        s.restore(session);
+        long end = Math.round(r.endMs() / ReplaySession.TICK_MS) * (long) ReplaySession.TICK_MS;
+        if (end <= k.timeMs + (long) ReplaySession.TICK_MS) {
+            flash(Component.translatable("rewatch.ride.landed"));
+            return;
+        }
+        for (Keyframe o : editor.timeline().keyframes()) {
+            if (o != k && o.timeMs > k.timeMs && o.timeMs <= end) {
+                flash(Component.translatable("rewatch.ride.kept"));
+                return;
+            }
+        }
+        editor.beginEdit("Ride to landing");
+        Keyframe last = editor.timeline().addKeyframe(end, k.pose);
+        last.attach = r.anchor() != null ? k.attach.withFallback(r.anchor()) : k.attach;
+        // Same place on the shot at both ends, joined straight: the camera stays put on it all the way.
+        if (k.easing == Easing.HOLD) {
+            k.easing = Easing.LINEAR;
+        }
+        k.shape = Keyframe.PathShape.LINEAR;
+        editor.changed();
+        rebuild();
+        flash(Component.translatable("rewatch.ride.done", ReplaySession.formatTime(end)));
     }
 
     private void buildSpeedInspector(SpeedKey s) {
@@ -1319,6 +1366,9 @@ public final class EditorScreen extends Screen {
 
     @Override
     public void tick() {
+        if (scout != null) {
+            tickScout();
+        }
         if (!selectionKey().equals(builtForSelection) || builtForTimelineCount != editor.timelines().size()
                 || builtForActive != editor.activeIndex() || builtForTimelineHeight != timelineHeight()) {
             rebuild();
@@ -1929,6 +1979,10 @@ public final class EditorScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (scout != null) {
+            scout.restore(session);
+            scout = null;
+        }
         for (NumberField f : fields) {
             if (f.box.isFocused()) {
                 f.commit();
