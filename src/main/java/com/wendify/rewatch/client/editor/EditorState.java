@@ -48,7 +48,6 @@ public final class EditorState {
     /** Effect lanes shown on the timeline even before they have keys (the "+ lane" button). */
     public boolean showLensLane, showShakeLane, showGradeLane;
     private boolean previewing;
-    private long previewEnd;
     private boolean dirty;
     private long lastChange;
     /** Snap keyframe drags to whole ticks. */
@@ -487,40 +486,32 @@ public final class EditorState {
         return previewing;
     }
 
-    /** Plays the replay with the camera on the path, from the current time (or the range start) to the range end. */
+    /**
+     * Turns on the path view: the screen shows the camera path at the playhead whether paused, scrubbing or playing
+     * (playing follows the speed track). Play and pause stay as they are.
+     */
     public void startPreview() {
-        Timeline t = timeline();
-        if (t.keyframes().isEmpty()) {
-            return;
+        if (!timeline().keyframes().isEmpty()) {
+            previewing = true;
         }
-        long start = t.rangeStart();
-        long end = t.rangeEnd(session.durationMs());
-        double now = session.timeMs();
-        if (now < start || now >= end - 50) {
-            session.seek(start);
-        }
-        previewEnd = end;
-        previewing = true;
-        session.setPaused(false);
     }
 
+    /** Back to the free camera (left where the path had it). */
     public void stopPreview() {
         if (previewing) {
             previewing = false;
             session.camera().release();
             session.setSpeed(1.0);
-            session.setPaused(true);
         }
     }
 
-    /** Every client tick: follows the speed track and stops at the end of the range. */
+    /** Every client tick: while the path view plays, follows the speed track. */
     public void tick() {
-        if (previewing) {
-            double now = session.timeMs();
-            session.setSpeed(timeline().speedAt(now));
-            if (now >= previewEnd) {
-                stopPreview();
-            }
+        if (previewing && timeline().keyframes().isEmpty()) {
+            stopPreview();
+        }
+        if (previewing && !session.isPaused()) {
+            session.setSpeed(timeline().speedAt(session.timeMs()));
         }
         if (dirty && Util.getMillis() - lastChange > 1500) {
             saveNow();

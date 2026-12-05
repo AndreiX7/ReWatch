@@ -361,13 +361,9 @@ public final class EditorScreen extends Screen {
         }
         icon("step_back", bx, y, b -> step(-1), "rewatch.editor.step_back", "←");
         bx += ICON_W;
-        boolean playing = !session.isPaused() || editor.isPreviewing();
+        boolean playing = !session.isPaused();
         icon(playing ? "pause" : "play", bx, y, b -> {
-            if (editor.isPreviewing()) {
-                editor.stopPreview();
-            } else {
-                session.togglePaused();
-            }
+            session.togglePaused();
             rebuild();
         }, "rewatch.editor.play", "Space").selected(playing);
         bx += ICON_W;
@@ -388,11 +384,11 @@ public final class EditorScreen extends Screen {
         // Right group, most useful first; whatever does not fit is left out (each has a key: V, K, I, O).
         int rx = right;
         int minReadout = font.width("00:00.000") + 8;
-        Component previewText = Component.translatable(editor.isPreviewing() ? "rewatch.editor.stop_preview" : "rewatch.editor.preview");
+        Component previewText = Component.translatable("rewatch.editor.preview");
         int pw = font.width(previewText) + 30;
         if (rx - pw - x >= minReadout) {
             rx -= pw;
-            add(new StudioButton(rx, y, pw, ICON_W, previewText, editor.isPreviewing() ? "pause" : "preview", StudioButton.Style.NORMAL, b -> {
+            add(new StudioButton(rx, y, pw, ICON_W, previewText, "preview", StudioButton.Style.NORMAL, b -> {
                 if (editor.isPreviewing()) {
                     editor.stopPreview();
                 } else if (editor.timeline().keyframes().isEmpty()) {
@@ -546,6 +542,12 @@ public final class EditorScreen extends Screen {
 
         if (section("motion", "rewatch.inspector.section.motion", x, y, w)) {
             y += 13;
+            // Hold: no movement from here until the next keyframe (where the camera cuts to it).
+            Toggle hold = new Toggle(x, y, Component.translatable("rewatch.inspector.hold"), k.easing == Easing.HOLD,
+                    on -> toggleHold(k));
+            hold.setTooltip(tip("rewatch.inspector.hold.tip", "Ctrl+H"));
+            addRenderableWidget(hold);
+            y += 16;
             // Motion into the next keyframe: easing (with its curve), path shape and even speed.
             add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
                     b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
@@ -722,6 +724,24 @@ public final class EditorScreen extends Screen {
             editor.stopPreview();
             scout = new RideScout(k.id, e.getUUID(), next.smoothing(), k.timeMs, session);
         }
+    }
+
+    /** Easings keyframes had before Hold was turned on, to give back when it is turned off. */
+    private final java.util.Map<Integer, Easing> easingBeforeHold = new java.util.HashMap<>();
+
+    /** Turns "hold until the next keyframe" on or off for a keyframe. */
+    private void toggleHold(Keyframe k) {
+        boolean on = k.easing != Easing.HOLD;
+        editor.beginEdit(on ? "Hold until next" : "Move to next");
+        if (on) {
+            easingBeforeHold.put(k.id, k.easing);
+            k.easing = Easing.HOLD;
+        } else {
+            k.easing = easingBeforeHold.getOrDefault(k.id, Easing.SMOOTH);
+        }
+        editor.changed();
+        flash(Component.translatable(on ? "rewatch.hold.on" : "rewatch.hold.off"));
+        rebuild();
     }
 
     private void tickScout() {
@@ -1326,7 +1346,6 @@ public final class EditorScreen extends Screen {
         long now = Math.round(session.timeMs());
         Keyframe k = direction < 0 ? editor.timeline().previousKeyframe(now) : editor.timeline().nextKeyframe(now);
         if (k != null) {
-            editor.stopPreview();
             session.seek(k.timeMs);
             editor.select(k.id);
         }
@@ -1396,8 +1415,8 @@ public final class EditorScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        // Keep the play button in step with the replay (it can stop by itself at the end of a preview).
-        boolean playing = !session.isPaused() || editor.isPreviewing();
+        // Keep the play button in step with the replay (it stops by itself at the end).
+        boolean playing = !session.isPaused();
         if (playing != playStateShown) {
             playStateShown = playing;
             rebuild();
@@ -1851,11 +1870,7 @@ public final class EditorScreen extends Screen {
                 return true;
             }
             case GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_P -> {
-                if (editor.isPreviewing()) {
-                    editor.stopPreview();
-                } else {
-                    session.togglePaused();
-                }
+                session.togglePaused();
                 return true;
             }
             case GLFW.GLFW_KEY_K -> {
@@ -1867,7 +1882,14 @@ public final class EditorScreen extends Screen {
                 return true;
             }
             case GLFW.GLFW_KEY_H -> {
-                editor.addShakeKeyHere();
+                if (ctrl) {
+                    Keyframe sel = editor.selected();
+                    if (sel != null) {
+                        toggleHold(sel);
+                    }
+                } else {
+                    editor.addShakeKeyHere();
+                }
                 return true;
             }
             case GLFW.GLFW_KEY_G -> {
@@ -2054,6 +2076,7 @@ public final class EditorScreen extends Screen {
                 k.pose = editor.storedPose(k.attach, session.camera().currentPose(), k.timeMs);
                 editor.changed();
             });
+            menu.add(k.easing == Easing.HOLD ? "rewatch.menu.hold_off" : "rewatch.menu.hold_on", () -> toggleHold(k));
             menu.add("rewatch.menu.delete_keyframe", editor::deleteSelected);
         } else if (h != null && h.speedKey() != null) {
             editor.selectSpeedKey(h.speedKey().id());

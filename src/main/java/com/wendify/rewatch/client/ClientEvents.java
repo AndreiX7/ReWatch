@@ -114,11 +114,7 @@ public final class ClientEvents {
     private static void handleReplayKeys(Minecraft mc, ReplaySession session, EditorState editor) {
         ReplayCamera camera = session.camera();
         while (Keybinds.PLAY_PAUSE.consumeClick()) {
-            if (editor.isPreviewing()) {
-                editor.stopPreview();
-            } else {
-                session.togglePaused();
-            }
+            session.togglePaused();
         }
         while (Keybinds.EDIT_MODE.consumeClick()) {
             if (mc.screen == null) {
