@@ -23,7 +23,9 @@ public class StudioButton extends Button {
         /** A destructive action (Delete): normal background, red text. */
         DANGER,
         /** A section heading in the inspector: text only, left aligned. */
-        HEADER
+        HEADER,
+        /** A foldable section's heading: a shaded band, brighter when hovered, text left aligned. */
+        SECTION
     }
 
     private final Style style;
@@ -76,6 +78,10 @@ public class StudioButton extends Button {
                 bg = hot ? Theme.HOVER : 0;
                 fg = hot ? Theme.TEXT : Theme.TEXT_DIM;
             }
+            case SECTION -> {
+                bg = hot ? Theme.SECTION_HOVER : Theme.SECTION;
+                fg = Theme.TEXT;
+            }
             case DANGER -> {
                 bg = hot ? 0xFF4A2A2E : Theme.BUTTON;
                 fg = active ? Theme.DANGER : Theme.TEXT_FAINT;
@@ -94,6 +100,10 @@ public class StudioButton extends Button {
         int iconSize = h >= 18 ? 16 : 12;
         if (style == Style.HEADER) {
             g.drawString(font, text, x + 2, y + (h - 8) / 2, fg, false);
+            return;
+        }
+        if (style == Style.SECTION) {
+            g.drawString(font, text, x + 4, y + (h - 8) / 2, fg, false);
             return;
         }
         if (icon != null && !hasText) {

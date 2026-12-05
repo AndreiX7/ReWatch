@@ -14,6 +14,9 @@ public final class Theme {
     public static final int PANEL_BORDER = 0xFF2C333D;
     /** The rounded box behind a group of icon buttons. */
     public static final int GROUP = 0xFF232A33;
+    /** Foldable section headings in the inspector, and when hovered. */
+    public static final int SECTION = 0xFF262E39;
+    public static final int SECTION_HOVER = 0xFF303A47;
     public static final int BUTTON = 0xFF2A313C;
     public static final int BUTTON_HOVER = 0xFF364150;
     public static final int SELECTED = 0xFF35496A;

@@ -173,6 +173,7 @@ public final class EditorScreen extends Screen {
         groups.clear();
         labels.clear();
         faintLabels.clear();
+        dividers.clear();
         inspectorTitleRight = Integer.MAX_VALUE;
         lensField = null;
         gradeLook = null;
@@ -464,8 +465,10 @@ public final class EditorScreen extends Screen {
             }
         }
         boolean open = !FOLDED.contains(id);
-        add(new StudioButton(x - 2, y, w + 4, 12, Component.literal((open ? "▾ " : "▸ ")).append(Component.translatable(key)), null,
-                StudioButton.Style.HEADER, b -> {
+        // A line with space around it, then the heading on a shaded band.
+        dividers.add(new int[] {x - 2, y + 3, w + 4});
+        add(new StudioButton(x - 2, y + 7, w + 4, 14, Component.literal((open ? "▾ " : "▸ ")).append(Component.translatable(key)), null,
+                StudioButton.Style.SECTION, b -> {
             if (!FOLDED.remove(id)) {
                 FOLDED.add(id);
             }
@@ -480,6 +483,11 @@ public final class EditorScreen extends Screen {
         inspectorTitle = text;
         inspectorTitleColor = color;
     }
+
+    /** Where a section's content starts below its top, open; and where the next one goes when it is folded. */
+    private static final int SECTION_OPEN = 25, SECTION_CLOSED = 23;
+    /** Lines between inspector sections: x, y, w. */
+    private final List<int[]> dividers = new ArrayList<>();
 
     /** Height of the inspector's title bar. */
     private static final int BAR_H = 18;
@@ -542,11 +550,15 @@ public final class EditorScreen extends Screen {
         y += ROW + 4;
         int third = (w - 4) / 3;
         if (section("position", "rewatch.inspector.section.position", x, y, w)) {
-            y += 13;
-            fields.add(new NumberField(x, y, third, "X", 8, () -> k.pose.x(), v -> setPose(k, k.pose.withPosition(v, k.pose.y(), k.pose.z())), 2));
-            fields.add(new NumberField(x + third + 2, y, third, "Y", 8, () -> k.pose.y(), v -> setPose(k, k.pose.withPosition(k.pose.x(), v, k.pose.z())), 2));
-            fields.add(new NumberField(x + 2 * (third + 2), y, third, "Z", 8, () -> k.pose.z(), v -> setPose(k, k.pose.withPosition(k.pose.x(), k.pose.y(), v)), 2));
-            y += 16;
+            y += SECTION_OPEN;
+            for (int i = 0; i < 3; i++) {
+                faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.literal("XYZ".substring(i, i + 1))));
+            }
+            y += 10;
+            fields.add(new NumberField(x, y, third, "", 0, () -> k.pose.x(), v -> setPose(k, k.pose.withPosition(v, k.pose.y(), k.pose.z())), 2));
+            fields.add(new NumberField(x + third + 2, y, third, "", 0, () -> k.pose.y(), v -> setPose(k, k.pose.withPosition(k.pose.x(), v, k.pose.z())), 2));
+            fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> k.pose.z(), v -> setPose(k, k.pose.withPosition(k.pose.x(), k.pose.y(), v)), 2));
+            y += 17;
             // Turning: yaw, pitch and roll on one row, named above their fields.
             String[] names = {"rewatch.inspector.yaw", "rewatch.inspector.pitch", "rewatch.inspector.roll"};
             for (int i = 0; i < 3; i++) {
@@ -558,11 +570,11 @@ public final class EditorScreen extends Screen {
             fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> k.pose.roll(), v -> setPose(k, rot(k, k.pose.yaw(), k.pose.pitch(), (float) v, k.pose.fov())), 1));
             y += 18;
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
 
         if (section("lens", "rewatch.inspector.section.lens", x, y, w)) {
-            y += 13;
+            y += SECTION_OPEN;
             // Zoom as a lens in mm (full frame), with the same value as a field of view beside it.
             lensField = new NumberField(x, y, half, "rewatch.inspector.lens_mm", 18, () -> FocalLength.fromFov(k.pose.fov()),
                     v -> setPose(k, withFov(k, FocalLength.toFov(v))), 1);
@@ -582,11 +594,11 @@ public final class EditorScreen extends Screen {
             }
             y += 17;
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
 
         if (section("motion", "rewatch.inspector.section.motion", x, y, w)) {
-            y += 13;
+            y += SECTION_OPEN;
             // Hold: no movement from here until the next keyframe (where the camera cuts to it).
             boolean held = k.easing == Easing.HOLD;
             Toggle hold = new Toggle(x, y, Component.translatable("rewatch.inspector.hold"), held, on -> toggleHold(k));
@@ -643,11 +655,11 @@ public final class EditorScreen extends Screen {
             addRenderableWidget(keep);
             y += 16;
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
 
         if (section("aim", "rewatch.inspector.section.aim", x, y, w)) {
-            y += 13;
+            y += SECTION_OPEN;
             // How the camera points: free, at a target, around one (makes orbit keys), or riding an entity.
             Attach at = k.attach;
             int[] box = {x, y, w, ROW};
@@ -1019,7 +1031,7 @@ public final class EditorScreen extends Screen {
         y += ROW + 4;
 
         if (section("grade_basic", "rewatch.inspector.section.grade_basic", x, y, w)) {
-            y += 14;
+            y += SECTION_OPEN;
             String[] basics = {"exposure", "contrast", "saturation", "temperature", "tint", "vignette"};
             int lw = 0;
             for (String id : basics) {
@@ -1044,11 +1056,11 @@ public final class EditorScreen extends Screen {
                     v -> editGrade(k, "Grade vignette", g -> g.withVignette(v / 100)), 0));
             y += 18;
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
 
         if (section("grade_wheels", "rewatch.inspector.section.grade_wheels", x, y, w)) {
-            y += 14;
+            y += SECTION_OPEN;
             int cell = (w - 4) / 3;
             int size = Math.min(cell - 4, 46);
             for (int i = 0; i < 3; i++) {
@@ -1071,11 +1083,11 @@ public final class EditorScreen extends Screen {
             }
             y += 12 + size + 18;
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
 
         if (section("grade_lut", "rewatch.inspector.section.grade_lut", x, y, w)) {
-            y += 14;
+            y += SECTION_OPEN;
             String lut = look(k).lut();
             String problem = ColorGrade.problem(lut);
             Component lutName = lut == null ? Component.translatable("rewatch.grade.lut.none") : Component.literal(lut);
@@ -1092,7 +1104,7 @@ public final class EditorScreen extends Screen {
                 y += 18;
             }
         } else {
-            y += 14;
+            y += SECTION_CLOSED;
         }
         y += 2;
     }
@@ -1523,6 +1535,9 @@ public final class EditorScreen extends Screen {
         }
         for (Label l : faintLabels) {
             g.drawString(font, l.text(), l.x(), l.y(), Theme.TEXT_FAINT, false);
+        }
+        for (int[] d : dividers) {
+            g.fill(d[0], d[1], d[0] + d[2], d[1] + 1, Theme.PANEL_BORDER);
         }
         Keyframe k = editor.selected();
         if (k != null && curveX != Integer.MIN_VALUE) {
