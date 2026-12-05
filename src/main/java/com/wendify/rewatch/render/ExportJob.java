@@ -614,7 +614,7 @@ public final class ExportJob {
         RenderSystem.applyModelViewMatrix();
     }
 
-    private static String formatDuration(long ms) {
+    public static String formatDuration(long ms) {
         long s = ms / 1000;
         return s >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                 : String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
@@ -656,6 +656,20 @@ public final class ExportJob {
         }
     }
 
+    /** Keeps how fast this export rendered, for the time estimate in the export window. */
+    private void rememberSpeed(long took) {
+        if (totalFrames < 30 || took <= 0) {
+            return;
+        }
+        double images = (double) totalFrames * settings.rendersPerFrame();
+        double mp = settings.spherical ? settings.faceSize() * (double) settings.faceSize() / 1e6
+                : settings.width * (double) settings.height / 1e6;
+        double rate = took / (images * Math.max(0.01, mp));
+        double old = com.wendify.rewatch.ReWatchConfig.EXPORT_MS_PER_MEGAPIXEL.get();
+        com.wendify.rewatch.ReWatchConfig.EXPORT_MS_PER_MEGAPIXEL.set(Math.min(1_000_000, old > 0 ? (old + rate) / 2 : rate));
+        com.wendify.rewatch.ReWatchConfig.EXPORT_MS_PER_MEGAPIXEL.save();
+    }
+
     private void finish() {
         restore();
         long took = Util.getMillis() - startedAt;
@@ -685,6 +699,7 @@ public final class ExportJob {
                 return;
             }
             ReWatch.LOGGER.info("Exported {} frames to {} in {}", totalFrames, path, formatDuration(took));
+            rememberSpeed(took);
             SystemToast.add(mc.getToasts(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                     Component.translatable("rewatch.export.done"), Component.literal(path.getFileName().toString()));
             if (mc.player != null) {

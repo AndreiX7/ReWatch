@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ReWatch UI refresh — mockups</title>
+<style>
+  :root {
+    --panel:#161a21; --panel2:#1c2129; --border:#2c333d; --group:#232a33; --btn:#2a313c; --btnh:#364150;
+    --sel:#35496a; --selt:#a9cbff; --warm:#e0953a; --warmh:#f2aa52; --onwarm:#1e1408; --danger:#ff8a80;
+    --text:#e8ecf2; --dim:#8a95a3; --faint:#5c6678; --accent:#5aa7ff; --field:#0e1117; --fieldb:#323a47;
+    --key:#f0b45a; --ok:#6fd3a8;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px; background:#0b0d11; color:var(--text);
+         font:13px/1.35 "Consolas","Cascadia Mono",monospace; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:34px 0 4px; color:var(--key); }
+  p.note { color:var(--dim); margin:0 0 14px; max-width:980px; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+  .opt { display:flex; flex-direction:column; gap:8px; }
+  .opt > .label { font-weight:bold; }
+  .opt > .label span { color:var(--dim); font-weight:normal; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:3px; }
+  .ins { width:320px; }
+  .titlebar { display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--panel2);
+              border-bottom:1px solid var(--border); }
+  .titlebar .t { font-weight:bold; flex:1; }
+  .chip { background:var(--field); border:1px solid var(--fieldb); border-radius:3px; padding:2px 6px; color:var(--key); }
+  .ib { width:24px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-radius:3px;
+        background:var(--btn); color:var(--text); font-size:12px; }
+  .ib.red { color:var(--danger); }
+  .sec { padding:8px 10px; border-bottom:1px solid var(--border); }
+  .sec:last-child { border-bottom:0; }
+  .sh { color:var(--dim); font-size:11px; letter-spacing:.06em; text-transform:uppercase; margin-bottom:6px;
+        display:flex; justify-content:space-between; }
+  .grid { display:grid; gap:4px; }
+  .g3 { grid-template-columns:repeat(3,1fr); }
+  .g2 { grid-template-columns:repeat(2,1fr); }
+  .f { display:flex; align-items:center; background:var(--field); border:1px solid var(--fieldb); border-radius:3px;
+       height:22px; padding:0 6px; gap:6px; }
+  .f b { color:var(--faint); font-weight:normal; width:12px; }
+  .seg { display:flex; background:var(--group); border-radius:3px; padding:2px; gap:2px; }
+  .seg span { flex:1; text-align:center; padding:3px 0; border-radius:3px; color:var(--text); }
+  .seg span.on { background:var(--sel); color:var(--selt); }
+  .seg.small span { font-size:11px; padding:2px 0; }
+  .btn { background:var(--btn); border-radius:3px; height:24px; display:flex; align-items:center; justify-content:center;
+         gap:6px; color:var(--text); }
+  .tog { display:flex; align-items:center; gap:8px; }
+  .sw { width:24px; height:12px; border-radius:6px; background:var(--field); border:1px solid var(--fieldb); position:relative; }
+  .sw::after { content:""; position:absolute; top:1px; left:1px; width:8px; height:8px; border-radius:50%; background:var(--dim); }
+  .sw.on { background:var(--warm); border-color:var(--warm); }
+  .sw.on::after { left:13px; background:#fff; }
+  .muted { color:var(--dim); }
+  .curve { height:36px; border:1px solid var(--border); border-radius:3px; background:var(--field); position:relative; }
+  .tabs { display:flex; border-bottom:1px solid var(--border); }
+  .tabs span { flex:1; text-align:center; padding:7px 0; color:var(--dim); }
+  .tabs span.on { color:var(--text); box-shadow:inset 0 -2px 0 var(--warm); }
+  .attach { display:flex; align-items:center; gap:6px; background:var(--sel); color:var(--selt); border-radius:3px;
+            height:24px; padding:0 8px; }
+  /* buttons */
+  .big { height:30px; padding:0 16px; border-radius:3px; display:inline-flex; align-items:center; gap:8px; font-weight:bold;
+         font-size:14px; }
+  .now { background:var(--warm); color:var(--onwarm); text-shadow:1px 1px 0 #5a3a10, 2px 2px 0 #3a250a; }
+  .a { background:#f0a84a; color:#1b1206; }
+  .b { background:#2a1f12; color:#ffbf66; border:1px solid var(--warm); }
+  .c { background:#3d7fd6; color:#fff; }
+  .btnrow { display:flex; gap:10px; align-items:center; }
+  /* export */
+  .exp { width:620px; }
+  .exp2 { width:760px; }
+  .card { background:var(--panel2); border:1px solid var(--border); border-radius:3px; padding:8px 10px; }
+  .kv { display:grid; grid-template-columns:90px 1fr; gap:6px 8px; align-items:center; }
+  .kv > .k { color:var(--dim); }
+  .foot { display:flex; gap:8px; padding:10px; border-top:1px solid var(--border); align-items:center; }
+  .foot .sp { flex:1; }
+  .dot { color:var(--ok); }
+  .sum { display:flex; flex-wrap:wrap; gap:6px; }
+  .sum .chip { color:var(--text); }
+  .pill { display:inline-flex; gap:6px; align-items:center; color:var(--dim); }
+</style>
+</head>
+<body>
+<h1>ReWatch UI refresh: mockups</h1>
+<p class="note">Colours and layout are close to what you'd see in game. The font is an approximation: the game draws its own
+pixel font. Pick one option for each part, or mix and match.</p>
+
+<!-- ============================================================ INSPECTOR -->
+<h2>1 · Keyframe panel (inspector)</h2>
+<p class="note">Both options share the same fixes. A title bar holds the time, Go to, Use view and Delete as small icons
+(the big red Delete row is gone). X/Y/Z and Yaw/Pitch/Roll each sit on one row. Lens presets become one small row.
+Turning on Hold hides the curve controls, since they do nothing while held.</p>
+<div class="row">
+
+  <div class="opt">
+    <div class="label">A · One scrolling panel <span>(everything visible, tidier)</span></div>
+    <div class="panel ins">
+      <div class="titlebar">
+        <span style="color:var(--key)">◆</span><span class="t">Camera keyframe</span>
+        <span class="chip">00:21.200</span>
+      </div>
+      <div class="titlebar" style="background:var(--panel);padding:6px 10px">
+        <span class="btn" style="flex:1">▣ Use view</span><span class="btn" style="flex:1">⌖ Go to</span>
+        <span class="ib red" title="Delete">🗑</span>
+      </div>
+      <div class="sec">
+        <div class="sh">Position</div>
+        <div class="grid g3">
+          <div class="f"><b>X</b>42.17</div><div class="f"><b>Y</b>86.73</div><div class="f"><b>Z</b>55.71</div>
+        </div>
+        <div class="grid g3" style="margin-top:4px">
+          <div class="f"><b>↻</b>42.4</div><div class="f"><b>↕</b>3.5</div><div class="f"><b>⟲</b>-2.0</div>
+        </div>
+        <div class="muted" style="font-size:11px;margin-top:3px">yaw · pitch · roll</div>
+      </div>
+      <div class="sec">
+        <div class="sh">Lens <span>FOV 70.0°</span></div>
+        <div style="display:flex;gap:4px">
+          <div class="f" style="width:84px">17.1 mm</div>
+          <div class="seg small" style="flex:1"><span>14</span><span>24</span><span>35</span><span>50</span><span>85</span><span>135</span></div>
+        </div>
+      </div>
+      <div class="sec">
+        <div class="sh">Motion to next key</div>
+        <div class="tog" style="margin-bottom:6px"><span class="sw on"></span>Hold until next <span class="muted">· cuts at next key</span></div>
+        <div class="muted" style="font-size:11px">Easing, curve and speed hidden while holding</div>
+      </div>
+      <div class="sec">
+        <div class="sh">Aim</div>
+        <div class="seg"><span>Free</span><span>Look at</span><span>Orbit</span><span class="on">Attach</span></div>
+        <div class="attach" style="margin-top:6px">✈ Spectral Arrow <span style="flex:1"></span>✕</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="opt">
+    <div class="label">B · Tabs <span>(shorter, one topic at a time)</span></div>
+    <div class="panel ins">
+      <div class="titlebar">
+        <span style="color:var(--key)">◆</span><span class="t">Keyframe</span>
+        <span class="chip">00:21.200</span>
+        <span class="ib" title="Use view">▣</span><span class="ib" title="Go to">⌖</span><span class="ib red" title="Delete">🗑</span>
+      </div>
+      <div class="tabs"><span class="on">Place</span><span>Motion</span><span>Aim</span></div>
+      <div class="sec">
+        <div class="sh">Position</div>
+        <div class="grid g3">
+          <div class="f"><b>X</b>42.17</div><div class="f"><b>Y</b>86.73</div><div class="f"><b>Z</b>55.71</div>
+        </div>
+        <div class="sh" style="margin-top:8px">Rotation</div>
+        <div class="grid g3">
+          <div class="f"><b>Y</b>42.4</div><div class="f"><b>P</b>3.5</div><div class="f"><b>R</b>-2.0</div>
+        </div>
+        <div class="sh" style="margin-top:8px">Lens <span>FOV 70.0°</span></div>
+        <div style="display:flex;gap:4px">
+          <div class="f" style="width:84px">17.1 mm</div>
+          <div class="seg small" style="flex:1"><span>14</span><span>24</span><span>35</span><span>50</span><span>85</span><span>135</span></div>
+        </div>
+      </div>
+      <div class="sec muted" style="font-size:11px">Motion tab: Hold, easing, curve, even speed, keep subject size.<br>
+        Aim tab: Free / Look at / Orbit / Attach, smoothing, turn with it.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ ACCENT BUTTON -->
+<h2>2 · Yellow (main action) buttons</h2>
+<p class="note">Applies everywhere the orange style is used: Export, Start export, Watch, Get FFmpeg, OK in prompts, the
+switches' "on" colour. "Now" is the current look.</p>
+<div class="row">
+  <div class="opt"><div class="label">Now</div>
+    <div class="btnrow"><span class="big now">▶ Export</span><span class="big now">▶ Start export</span></div></div>
+  <div class="opt"><div class="label">A · Same orange, crisp text <span>(no shadow, slightly lighter)</span></div>
+    <div class="btnrow"><span class="big a">▶ Export</span><span class="big a">▶ Start export</span></div></div>
+  <div class="opt"><div class="label">B · Dark with orange outline</div>
+    <div class="btnrow"><span class="big b">▶ Export</span><span class="big b">▶ Start export</span></div></div>
+  <div class="opt"><div class="label">C · Blue, white text <span>(matches selection colour)</span></div>
+    <div class="btnrow"><span class="big c">▶ Export</span><span class="big c">▶ Start export</span></div></div>
+</div>
+
+<!-- ============================================================ EXPORT -->
+<h2>3 · Export video window</h2>
+<p class="note">Both have a title bar, the clip summary as small chips, settings grouped into cards, and the footer pinned
+at the bottom. The FFmpeg line reads just "FFmpeg 9.0.2".</p>
+<div class="row">
+
+  <div class="opt">
+    <div class="label">A · One column, cards</div>
+    <div class="panel exp">
+      <div class="titlebar"><span>▶</span><span class="t">Export video</span><span class="ib">✕</span></div>
+      <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+        <div class="sum"><span class="chip">Main</span><span class="chip">00:10.700 → 00:24.600</span>
+          <span class="chip">13.9 s</span><span class="chip">1668 frames</span></div>
+        <div class="card"><div class="sh">Video</div>
+          <div class="kv">
+            <span class="k">Size</span><div style="display:flex;gap:4px"><div class="btn" style="flex:1;justify-content:space-between;padding:0 8px">Custom ▾</div>
+              <div class="f" style="width:80px">2560</div><span class="muted" style="align-self:center">×</span><div class="f" style="width:80px">1440</div></div>
+            <span class="k">FPS</span><div class="seg"><span>24</span><span>25</span><span>30</span><span>48</span><span>50</span><span>60</span><span class="on">120</span></div>
+            <span class="k">Quality</span><div class="seg"><span>Draft</span><span>Good</span><span>High</span><span class="on">Master</span></div>
+            <span class="k">Encoder</span><div class="btn" style="justify-content:space-between;padding:0 8px">Auto (NVIDIA) ▾</div>
+          </div></div>
+        <div class="card"><div class="sh">Motion blur</div>
+          <div class="kv">
+            <span class="k">Samples</span><div class="seg"><span>Off</span><span class="on">2×</span><span>4×</span><span>8×</span><span>16×</span></div>
+            <span class="k">Shutter</span><div class="seg"><span>90°</span><span class="on">180°</span><span>270°</span><span>360°</span></div>
+          </div><div class="muted" style="font-size:11px;margin-top:4px">Renders 2 images per frame</div></div>
+        <div class="card"><div class="sh">Options</div>
+          <div class="grid g2">
+            <div class="tog"><span class="sw on"></span>Sound</div><div class="tog"><span class="sw on"></span>Wait for chunks</div>
+            <div class="tog"><span class="sw"></span>Chat &amp; HUD</div><div class="tog"><span class="sw"></span>360°</div>
+          </div></div>
+        <div class="card"><div class="sh">File</div>
+          <div style="display:flex;gap:4px;align-items:center"><div class="f" style="flex:1">New World 2026-12-04 21-54-10 - Main</div>
+            <span class="muted">.mp4</span><span class="ib" title="Open folder">📁</span></div></div>
+      </div>
+      <div class="foot"><span class="pill"><span class="dot">●</span>FFmpeg 9.0.2</span><span class="sp"></span>
+        <span class="btn" style="padding:0 14px">Cancel</span><span class="big a" style="height:26px;font-size:13px">▶ Start export</span></div>
+    </div>
+  </div>
+
+  <div class="opt">
+    <div class="label">B · Two columns, summary on the right</div>
+    <div class="panel exp2">
+      <div class="titlebar"><span>▶</span><span class="t">Export video</span><span class="ib">✕</span></div>
+      <div style="display:flex">
+        <div style="flex:1;padding:10px;display:flex;flex-direction:column;gap:8px">
+          <div class="card"><div class="sh">Video</div>
+            <div class="kv">
+              <span class="k">Size</span><div style="display:flex;gap:4px"><div class="btn" style="flex:1;justify-content:space-between;padding:0 8px">Custom ▾</div>
+                <div class="f" style="width:70px">2560</div><div class="f" style="width:70px">1440</div></div>
+              <span class="k">FPS</span><div class="seg"><span>24</span><span>30</span><span>60</span><span class="on">120</span><span>…</span></div>
+              <span class="k">Quality</span><div class="seg"><span>Draft</span><span>Good</span><span>High</span><span class="on">Master</span></div>
+              <span class="k">Encoder</span><div class="btn" style="justify-content:space-between;padding:0 8px">Auto (NVIDIA) ▾</div>
+            </div></div>
+          <div class="card"><div class="sh">Motion blur</div>
+            <div class="kv">
+              <span class="k">Samples</span><div class="seg"><span>Off</span><span class="on">2×</span><span>4×</span><span>8×</span><span>16×</span></div>
+              <span class="k">Shutter</span><div class="seg"><span>90°</span><span class="on">180°</span><span>270°</span><span>360°</span></div>
+            </div></div>
+          <div class="card"><div class="grid g2">
+            <div class="tog"><span class="sw on"></span>Sound</div><div class="tog"><span class="sw on"></span>Wait for chunks</div>
+            <div class="tog"><span class="sw"></span>Chat &amp; HUD</div><div class="tog"><span class="sw"></span>360°</div></div></div>
+        </div>
+        <div style="width:230px;border-left:1px solid var(--border);padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--panel2)">
+          <div class="sh">Clip</div>
+          <div class="kv" style="grid-template-columns:70px 1fr">
+            <span class="k">Timeline</span><span>Main</span>
+            <span class="k">From</span><span>00:10.700</span>
+            <span class="k">To</span><span>00:24.600</span>
+            <span class="k">Length</span><span>13.9 s</span>
+            <span class="k">Frames</span><span>1668</span>
+            <span class="k">Renders</span><span>3336 images</span>
+          </div>
+          <div class="sh" style="margin-top:6px">File</div>
+          <div class="f" style="font-size:11px">New World 2026-12…-Main</div>
+          <span class="btn">📁 Open folder</span>
+          <span class="pill"><span class="dot">●</span>FFmpeg 9.0.2</span>
+          <span style="flex:1"></span>
+          <span class="big a" style="justify-content:center">▶ Start export</span>
+          <span class="btn">Cancel</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

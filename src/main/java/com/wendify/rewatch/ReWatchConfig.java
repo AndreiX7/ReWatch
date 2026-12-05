@@ -19,6 +19,8 @@ public final class ReWatchConfig {
     public static final ModConfigSpec.IntValue SNAPSHOT_INTERVAL_SECONDS;
     public static final ModConfigSpec.BooleanValue DOF_PREVIEW;
     public static final ModConfigSpec.BooleanValue GRADE_PREVIEW;
+    public static final ModConfigSpec.ConfigValue<String> FOLDED_SECTIONS;
+    public static final ModConfigSpec.DoubleValue EXPORT_MS_PER_MEGAPIXEL;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -47,12 +49,16 @@ public final class ReWatchConfig {
                 .define("depthOfFieldPreview", true);
         GRADE_PREVIEW = b.comment("Show the colour grade while editing. Previews and exported videos always have it.")
                 .define("gradePreview", true);
+        FOLDED_SECTIONS = b.comment("Editor panel sections that are folded (comma-separated ids).")
+                .define("foldedSections", "");
         FIRST_RUN_TIPS = b.comment("Show the quick tips the first time the editor opens.")
                 .define("firstRunTips", true);
         b.pop();
         b.push("export");
         FFMPEG_PATH = b.comment("Full path to ffmpeg(.exe). Leave empty to look in rewatch/ffmpeg and on the PATH.")
                 .define("ffmpegPath", "");
+        EXPORT_MS_PER_MEGAPIXEL = b.comment("How fast the last exports rendered (milliseconds per megapixel image), for the time estimate. Set by ReWatch.")
+                .defineInRange("msPerMegapixel", 0.0, 0.0, 1_000_000.0);
         b.pop();
         SPEC = b.build();
     }

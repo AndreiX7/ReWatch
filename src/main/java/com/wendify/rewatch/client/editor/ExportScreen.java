@@ -102,20 +102,22 @@ public final class ExportScreen extends Screen {
         }, net.minecraft.client.Minecraft.getInstance());
     }
 
-    private static final int ROW = 16, GAP = 3, SECTION = 13, HEADER = 32;
+    private static final int ROW = 16, GAP = 3, BAR = 20, CARD_HEAD = 13, PAD = 6, CARD_GAP = 5;
 
-    /** Text drawn by render: section titles and row labels, placed by init. */
+    /** Text drawn by render: card titles and row labels, placed by init. */
     private record Label(Component text, int x, int y, int color) {
     }
 
     private final List<Label> labels = new ArrayList<>();
-    /** Where the FFmpeg line and the hint line go. */
-    private int ffmpegX, ffmpegY, hintY, contentW;
+    /** The cards behind each group of settings: x, y, w, h. */
+    private final List<int[]> cards = new ArrayList<>();
+    /** Where the summary chips, the hint line and the FFmpeg status go. */
+    private int chipsY, chipsH, hintY, footY, contentW;
     @Nullable
     private StudioMenu menu;
 
     private int labelW() {
-        return contentW < 200 ? 38 : 48;
+        return contentW < 230 ? 40 : 50;
     }
 
     private boolean ffmpegMissing() {
@@ -123,35 +125,101 @@ public final class ExportScreen extends Screen {
     }
 
     private int videoHeight() {
-        return SECTION + 3 * (ROW + GAP);
+        return CARD_HEAD + 4 * (ROW + GAP) - GAP + 2 * PAD;
     }
 
-    private int qualityHeight() {
-        return SECTION + 2 * (ROW + GAP);
+    private int blurHeight() {
+        return CARD_HEAD + 2 * (ROW + GAP) - GAP + 2 * PAD + (blurNote() != null ? 11 : 0);
     }
 
-    private int effectsHeight(int w) {
-        return SECTION + 2 * (ROW + GAP) + toggleLines(w) * 16;
+    private int optionsHeight() {
+        return CARD_HEAD + 2 * 16 + 2 * PAD - 2;
     }
 
     private int fileHeight() {
-        return SECTION + ROW + GAP + 12 + (ffmpegMissing() ? ROW + GAP : 0);
+        return CARD_HEAD + ROW + 2 * PAD + (ffmpegMissing() ? ROW + GAP : 0);
     }
 
-    private List<Component> toggleLabels() {
-        return List.of(Component.translatable("rewatch.export.hud"), Component.translatable("rewatch.export.wait"),
-                Component.translatable("rewatch.export.spherical"), Component.translatable("rewatch.export.sound"));
+    /** What motion blur or 360° costs, shown under the blur settings. */
+    @Nullable
+    private Component blurNote() {
+        if (settings.spherical) {
+            return Component.translatable("rewatch.export.spherical.cost", settings.rendersPerFrame(), settings.faceSize());
+        }
+        if (settings.motionBlur > 1) {
+            return Component.translatable("rewatch.export.blur.cost", settings.motionBlur);
+        }
+        return null;
     }
 
-    private int toggleLines(int w) {
+    /** The clip summary: timeline, range, length, frames, and rough size and time. */
+    private List<String> chips() {
+        Timeline t = editor.timeline();
+        double secs = lengthSeconds();
+        long[] range = ExportJob.range(t, editor.session().durationMs());
+        int frames = (int) Math.floor(secs * settings.fps);
+        List<String> out = new ArrayList<>();
+        out.add(t.name);
+        out.add(ReplaySession.formatTime(range[0]) + " → " + ReplaySession.formatTime(range[1]));
+        out.add(String.format(Locale.ROOT, "%.1f s", secs));
+        out.add(frames + " " + Component.translatable("rewatch.export.frames").getString());
+        if (frames > 0) {
+            out.add("≈ " + formatBytes(estimatedBytes(secs, frames)));
+            double ms = estimatedMillis(frames);
+            if (ms > 0) {
+                out.add(Component.translatable("rewatch.export.estimate.time", ExportJob.formatDuration((long) ms)).getString());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A rough file size. Video: bits per pixel from the quality (CRF; every 6 steps halves it), measured on typical
+     * Minecraft footage; PNG frames: about 1.6 bytes a pixel. Sound adds 192 kbit/s.
+     */
+    private double estimatedBytes(double secs, int frames) {
+        double pixels = (double) settings.width * settings.height;
+        double bytes;
+        if (resolvedEncoder() == ExportSettings.Encoder.PNG) {
+            bytes = frames * pixels * 1.6;
+        } else {
+            double bpp = 0.24 * Math.pow(2, (18 - settings.quality.crf) / 6.0);
+            bytes = bpp * pixels * frames / 8;
+        }
+        if (settings.sound) {
+            bytes += secs * 192_000 / 8;
+        }
+        return bytes;
+    }
+
+    /** A rough render time from how fast the last exports went; 0 when there were none yet. */
+    private double estimatedMillis(int frames) {
+        double rate = ReWatchConfig.EXPORT_MS_PER_MEGAPIXEL.get();
+        if (rate <= 0) {
+            return 0;
+        }
+        double mp = settings.spherical ? settings.faceSize() * (double) settings.faceSize() / 1e6
+                : settings.width * (double) settings.height / 1e6;
+        return rate * frames * settings.rendersPerFrame() * mp;
+    }
+
+    private static String formatBytes(double bytes) {
+        if (bytes >= 1e9) {
+            return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9);
+        }
+        return String.format(Locale.ROOT, "%.0f MB", Math.max(1, bytes / 1e6));
+    }
+
+    /** Lines the summary chips take in a width. */
+    private int chipLines(int w) {
         int lines = 1, x = 0;
-        for (Component c : toggleLabels()) {
-            int tw = 25 + font.width(c) + 10;
-            if (x > 0 && x + tw > w) {
+        for (String c : chips()) {
+            int cw = font.width(c) + 8;
+            if (x > 0 && x + cw > w) {
                 lines++;
                 x = 0;
             }
-            x += tw;
+            x += cw + 3;
         }
         return lines;
     }
@@ -159,58 +227,72 @@ public final class ExportScreen extends Screen {
     @Override
     protected void init() {
         labels.clear();
+        cards.clear();
         menu = null;
-        int footer = 12 + ROW + 8;
-        int singleW = Math.min(300, width - 16);
-        int singleH = HEADER + videoHeight() + qualityHeight() + effectsHeight(singleW - 20) + fileHeight() + footer + 4;
-        boolean twoColumns = singleH > height - 12 && width >= 330;
+        int footer = ROW + 12;
+        int singleW = Math.min(340, width - 16);
+        int singleChips = chipLines(singleW - 20) * 14;
+        int singleH = BAR + 6 + singleChips + 4 + videoHeight() + blurHeight() + optionsHeight() + fileHeight() + 3 * CARD_GAP
+                + 14 + footer;
+        boolean twoColumns = singleH > height - 12 && width >= 360;
+        int columnW;
         if (twoColumns) {
-            panelW = Math.min(560, width - 16);
-            contentW = (panelW - 20 - 12) / 2;
-            int left = videoHeight() + qualityHeight();
-            int right = effectsHeight(contentW) + fileHeight();
-            panelH = Math.min(height - 8, HEADER + Math.max(left, right) + footer + 4);
+            panelW = Math.min(600, width - 16);
+            columnW = (panelW - 20 - 8) / 2;
+            chipsH = chipLines(panelW - 20) * 14;
+            int left = videoHeight() + CARD_GAP + blurHeight();
+            int right = optionsHeight() + CARD_GAP + fileHeight();
+            panelH = Math.min(height - 8, BAR + 6 + chipsH + 4 + Math.max(left, right) + 14 + footer);
         } else {
             panelW = singleW;
-            contentW = panelW - 20;
+            columnW = panelW - 20;
+            chipsH = singleChips;
             panelH = Math.min(height - 8, singleH);
         }
+        contentW = columnW - 2 * PAD;
         panelX = (width - panelW) / 2;
         panelY = (height - panelH) / 2;
-        int x = panelX + 10;
-        int y = panelY + HEADER + 2;
-        y = buildVideo(x, y, contentW);
-        y = buildQuality(x, y, contentW);
-        if (twoColumns) {
-            x += contentW + 12;
-            y = panelY + HEADER + 2;
-        }
-        y = buildEffects(x, y, contentW);
-        buildFile(x, y, contentW);
 
-        // Footer: Cancel, Open folder, Start export.
-        int fx = panelX + 10, fw = panelW - 20;
-        int by = panelY + panelH - ROW - 6;
-        hintY = by - 12;
-        int startW = Math.max(fw * 2 / 5, font.width(Component.translatable("rewatch.export.start")) + 30);
-        int other = (fw - startW - 8) / 2;
-        addRenderableWidget(new StudioButton(fx, by, other, ROW, Component.translatable("gui.cancel"), null,
+        // Title bar: close button on the right.
+        addRenderableWidget(new StudioButton(panelX + panelW - 4 - 14, panelY + (BAR - 14) / 2, 14, 14, Component.empty(), "close",
                 StudioButton.Style.NORMAL, b -> onClose()));
-        addRenderableWidget(new StudioButton(fx + other + 4, by, other, ROW, Component.translatable("rewatch.export.open_folder"),
-                "folder", StudioButton.Style.NORMAL, b -> {
-            try {
-                Files.createDirectories(exportsFolder());
-            } catch (Exception ignored) {
-            }
-            Util.getPlatform().openFile(exportsFolder().toFile());
-        }));
-        StudioButton go = addRenderableWidget(new StudioButton(fx + 2 * (other + 4), by, fw - 2 * (other + 4), ROW,
+        chipsY = panelY + BAR + 6;
+        int x = panelX + 10;
+        int top = chipsY + chipsH + 4;
+        int y = top;
+        y = card(x, y, columnW, videoHeight(), "rewatch.export.section.video", this::buildVideo);
+        y = card(x, y, columnW, blurHeight(), "rewatch.export.section.blur", this::buildBlur);
+        if (twoColumns) {
+            x += columnW + 8;
+            y = top;
+        }
+        y = card(x, y, columnW, optionsHeight(), "rewatch.export.section.options", this::buildOptions);
+        card(x, y, columnW, fileHeight(), "rewatch.export.section.file", this::buildFile);
+
+        // Footer: FFmpeg on the left (drawn by render); Cancel and Start export on the right.
+        int fx = panelX + 10, fw = panelW - 20;
+        footY = panelY + panelH - ROW - 6;
+        hintY = footY - 13;
+        int startW = font.width(Component.translatable("rewatch.export.start")) + 34;
+        int cancelW = font.width(Component.translatable("gui.cancel")) + 20;
+        StudioButton go = addRenderableWidget(new StudioButton(fx + fw - startW, footY, startW, ROW,
                 Component.translatable("rewatch.export.start"), "export", StudioButton.Style.ACCENT, b -> startExport()));
         go.active = canExport();
+        addRenderableWidget(new StudioButton(fx + fw - startW - 4 - cancelW, footY, cancelW, ROW, Component.translatable("gui.cancel"),
+                null, StudioButton.Style.NORMAL, b -> onClose()));
     }
 
-    private void section(String key, int x, int y) {
-        labels.add(new Label(Component.translatable(key), x, y + 3, Theme.TEXT_DIM));
+    @FunctionalInterface
+    private interface CardBody {
+        void build(int x, int y, int w);
+    }
+
+    /** A card with a title and its settings inside; returns the y below it. */
+    private int card(int x, int y, int w, int h, String titleKey, CardBody body) {
+        cards.add(new int[] {x, y, w, h});
+        labels.add(new Label(Component.translatable(titleKey), x + PAD, y + PAD - 1, Theme.TEXT_DIM));
+        body.build(x + PAD, y + PAD + CARD_HEAD, w - 2 * PAD);
+        return y + h + CARD_GAP;
     }
 
     private void rowLabel(String key, int x, int y) {
@@ -222,20 +304,19 @@ public final class ExportScreen extends Screen {
         return widget;
     }
 
-    private int buildVideo(int x, int y, int w) {
-        section("rewatch.export.section.video", x, y);
-        y += SECTION;
-        StudioButton preset = addRenderableWidget(new StudioButton(x, y, w, ROW, Component.literal(presetName()), "camera",
-                StudioButton.Style.NORMAL, b -> openPresetMenu(b.getX(), b.getY() + ROW + 1, b.getWidth())).dropdown());
-        tip(preset, "rewatch.export.preset.tip");
-        y += ROW + GAP;
-
+    private void buildVideo(int x, int y, int w) {
         int lw = labelW();
+        // Size: a preset, or the width and height typed in.
         rowLabel("rewatch.export.size", x, y);
-        int fw = (w - lw - 12) / 2;
-        widthBox = numberBox(x + lw, y, fw, settings.width);
-        heightBox = numberBox(x + lw + fw + 12, y, fw, settings.height);
-        labels.add(new Label(Component.literal("×"), x + lw + fw + 3, y + 4, Theme.TEXT_DIM));
+        int boxes = Math.max(40, (w - lw) / 4);
+        int pw = w - lw - 2 * boxes - 12 - 4;
+        StudioButton preset = addRenderableWidget(new StudioButton(x + lw, y, pw, ROW, Component.literal(presetName()), null,
+                StudioButton.Style.NORMAL, b -> openPresetMenu(b.getX(), b.getY() + ROW + 1, Math.max(b.getWidth(), 150))).dropdown());
+        tip(preset, "rewatch.export.preset.tip");
+        int bx = x + lw + pw + 4;
+        widthBox = numberBox(bx, y, boxes, settings.width);
+        heightBox = numberBox(bx + boxes + 12, y, boxes, settings.height);
+        labels.add(new Label(Component.literal("×"), bx + boxes + 3, y + 4, Theme.TEXT_DIM));
         widthBox.setResponder(v -> parseSize());
         heightBox.setResponder(v -> parseSize());
         if (settings.spherical) {
@@ -257,32 +338,27 @@ public final class ExportScreen extends Screen {
             settings.fps = FPS[i];
             rebuildWidgets();
         }));
-        return y + ROW + GAP;
-    }
+        y += ROW + GAP;
 
-    private int buildQuality(int x, int y, int w) {
-        section("rewatch.export.section.quality", x, y);
-        y += SECTION;
+        rowLabel("rewatch.export.quality.label", x, y);
         List<Component> names = new ArrayList<>();
         for (ExportSettings.Quality q : ExportSettings.Quality.values()) {
             names.add(Component.literal(q.label));
         }
-        tip(addRenderableWidget(new Segmented(x, y, w, ROW, names, settings.quality.ordinal(), i -> {
+        tip(addRenderableWidget(new Segmented(x + lw, y, w - lw, ROW, names, settings.quality.ordinal(), i -> {
             settings.quality = ExportSettings.Quality.values()[i];
             rebuildWidgets();
         })), "rewatch.export.quality.tip");
         y += ROW + GAP;
-        StudioButton enc = addRenderableWidget(new StudioButton(x, y, w, ROW,
-                Component.translatable("rewatch.export.encoder", encoderLabel()), null, StudioButton.Style.NORMAL,
-                b -> openEncoderMenu(b.getX(), b.getY() + ROW + 1, b.getWidth())).dropdown());
+
+        rowLabel("rewatch.export.encoder.label", x, y);
+        StudioButton enc = addRenderableWidget(new StudioButton(x + lw, y, w - lw, ROW, Component.literal(encoderLabel()), null,
+                StudioButton.Style.NORMAL, b -> openEncoderMenu(b.getX(), b.getY() + ROW + 1, b.getWidth())).dropdown());
         tip(enc, "rewatch.export.encoder.tip");
         enc.active = available != null;
-        return y + ROW + GAP;
     }
 
-    private int buildEffects(int x, int y, int w) {
-        section("rewatch.export.section.effects", x, y);
-        y += SECTION;
+    private void buildBlur(int x, int y, int w) {
         int lw = labelW();
         rowLabel("rewatch.export.blur.label", x, y);
         List<Component> blur = new ArrayList<>();
@@ -314,16 +390,24 @@ public final class ExportScreen extends Screen {
         })), "rewatch.export.shutter.tip");
         shutter.active = settings.motionBlur > 1;
         y += ROW + GAP;
+        Component note = blurNote();
+        if (note != null) {
+            labels.add(new Label(note, x, y + 1, Theme.TEXT_FAINT));
+        }
+    }
 
-        // Switches, wrapping onto a second line when the column is narrow.
-        int tx = x;
-        Toggle hud = new Toggle(tx, y, Component.translatable("rewatch.export.hud"), settings.includeHud && !settings.spherical,
+    private void buildOptions(int x, int y, int w) {
+        // Two columns of switches.
+        int colW = (w - 6) / 2;
+        Toggle sound = tip(new Toggle(x, y, Component.translatable("rewatch.export.sound"), settings.sound,
+                v -> settings.sound = v), "rewatch.export.sound.tip");
+        Toggle wait = tip(new Toggle(x + colW + 6, y, Component.translatable("rewatch.export.wait"), settings.waitForChunks,
+                v -> settings.waitForChunks = v), "rewatch.export.wait.tip");
+        Toggle hud = new Toggle(x, y + 16, Component.translatable("rewatch.export.hud"), settings.includeHud && !settings.spherical,
                 v -> settings.includeHud = v);
         hud.active = !settings.spherical;
         tip(hud, settings.spherical ? "rewatch.export.hud.tip.spherical" : "rewatch.export.hud.tip");
-        Toggle wait = tip(new Toggle(0, y, Component.translatable("rewatch.export.wait"), settings.waitForChunks,
-                v -> settings.waitForChunks = v), "rewatch.export.wait.tip");
-        Toggle sphere = tip(new Toggle(0, y, Component.translatable("rewatch.export.spherical"), settings.spherical, v -> {
+        Toggle sphere = tip(new Toggle(x + colW + 6, y + 16, Component.translatable("rewatch.export.spherical"), settings.spherical, v -> {
             settings.spherical = v;
             if (v) {
                 settings.width = Math.max(64, settings.width) & ~3;
@@ -331,38 +415,28 @@ public final class ExportScreen extends Screen {
             }
             rebuildWidgets();
         }), "rewatch.export.spherical.tip");
-        Toggle sound = tip(new Toggle(0, y, Component.translatable("rewatch.export.sound"), settings.sound,
-                v -> settings.sound = v), "rewatch.export.sound.tip");
-        int ty = y;
-        for (Toggle t : List.of(hud, wait, sphere, sound)) {
-            if (tx > x && tx + t.getWidth() > x + w) {
-                tx = x;
-                ty += 16;
-            }
-            t.setPosition(tx, ty);
+        for (Toggle t : List.of(sound, wait, hud, sphere)) {
             addRenderableWidget(t);
-            tx += t.getWidth() + 10;
         }
-        return ty + 16 + 2;
     }
 
     private void buildFile(int x, int y, int w) {
-        section("rewatch.export.section.file", x, y);
-        y += SECTION;
-        int lw = labelW();
-        rowLabel("rewatch.export.file", x, y);
         String ext = resolvedEncoder() == ExportSettings.Encoder.PNG ? "/" : ".mp4";
-        int extW = font.width(ext) + 4;
-        nameBox = new StudioField(font, x + lw, y, w - lw - extW, ROW, Component.translatable("rewatch.export.file"));
+        int extW = font.width(ext) + 6;
+        nameBox = new StudioField(font, x, y, w - extW - ROW - 4, ROW, Component.translatable("rewatch.export.file"));
         nameBox.setMaxLength(120);
         nameBox.setValue(fileName == null ? defaultName() : fileName);
         nameBox.setResponder(v -> fileName = v);
         addRenderableWidget(nameBox);
-        labels.add(new Label(Component.literal(ext), x + w - extW + 3, y + 4, Theme.TEXT_DIM));
+        labels.add(new Label(Component.literal(ext), x + w - extW - ROW - 1, y + 4, Theme.TEXT_DIM));
+        tip(addRenderableWidget(new StudioButton(x + w - ROW, y, ROW, ROW, Component.empty(), "folder", StudioButton.Style.NORMAL, b -> {
+            try {
+                Files.createDirectories(exportsFolder());
+            } catch (Exception ignored) {
+            }
+            Util.getPlatform().openFile(exportsFolder().toFile());
+        })), "rewatch.export.open_folder");
         y += ROW + GAP;
-        ffmpegX = x;
-        ffmpegY = y + 1;
-        y += 12;
 
         if (ffmpegMissing()) {
             int third = (w - 8) / 3;
@@ -586,62 +660,72 @@ public final class ExportScreen extends Screen {
         return false;
     }
 
+    /** Just the version number of an FFmpeg version string ("9.0.2-full_build-www.gyan.dev" gives "9.0.2"). */
+    static String shortVersion(@Nullable String version) {
+        if (version == null || version.isBlank()) {
+            return "?";
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+(\\.\\d+)*").matcher(version);
+        return m.find() ? m.group() : version.split("[-\\s]")[0];
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // While a menu is open, the widgets under it do not light up.
         boolean menuOpen = menu != null;
         super.render(g, menuOpen ? -1 : mouseX, menuOpen ? -1 : mouseY, partialTick);
         int x = panelX + 10, w = panelW - 20;
-        Icons.draw(g, "export", x, panelY + 6, 12, Theme.ACCENT_WARM);
-        g.drawString(font, title, x + 16, panelY + 8, Theme.TEXT, false);
-        Timeline t = editor.timeline();
-        double secs = lengthSeconds();
-        long[] range = ExportJob.range(t, editor.session().durationMs());
-        String info = t.name + " · " + ReplaySession.formatTime(range[0]) + " → " + ReplaySession.formatTime(range[1])
-                + " · " + String.format(Locale.ROOT, "%.1f s · %d frames", secs, (int) Math.floor(secs * settings.fps));
-        g.drawString(font, font.plainSubstrByWidth(info, w), x, panelY + 19, Theme.TEXT_DIM, false);
-        g.fill(panelX + 1, panelY + HEADER - 2, panelX + panelW - 1, panelY + HEADER - 1, Theme.PANEL_BORDER);
-        // Without a camera path the warning goes after the summary if it fits, else on the hint line at the bottom.
-        Component noPath = t.keyframes().isEmpty() ? Component.translatable("rewatch.export.no_path") : null;
-        if (noPath != null && font.width(info) + 6 + font.width(noPath) <= w) {
-            g.drawString(font, noPath, x + font.width(info) + 6, panelY + 19, Theme.WARNING, false);
-            noPath = null;
+        Icons.draw(g, "export", x, panelY + (BAR - 12) / 2, 12, Theme.ACCENT_WARM);
+        g.drawString(font, title, x + 16, panelY + (BAR - 8) / 2, Theme.TEXT, false);
+
+        // Summary chips, wrapping.
+        int cx = x, cy = chipsY;
+        for (String c : chips()) {
+            int cw = font.width(c) + 8;
+            if (cx > x && cx + cw > x + w) {
+                cx = x;
+                cy += 14;
+            }
+            Theme.roundedBox(g, cx, cy, cw, 12, Theme.FIELD, Theme.FIELD_BORDER);
+            g.drawString(font, c, cx + 4, cy + 2, c.startsWith("≈") || c.startsWith("~") ? Theme.TEXT_DIM : Theme.TEXT, false);
+            cx += cw + 3;
         }
         for (Label l : labels) {
             g.drawString(font, l.text(), l.x(), l.y(), l.color(), false);
         }
 
+        // FFmpeg, bottom left.
         Component ff;
         int dot;
         if (!ffmpegChecked) {
             ff = Component.translatable("rewatch.export.ffmpeg.checking");
             dot = Theme.TEXT_FAINT;
         } else if (ffmpeg == null) {
-            ff = Component.translatable(resolvedEncoder() == ExportSettings.Encoder.PNG
-                    ? "rewatch.export.ffmpeg.missing.png" : "rewatch.export.ffmpeg.missing");
+            ff = Component.translatable("rewatch.export.ffmpeg.not_found");
             dot = Theme.WARNING;
         } else {
-            ff = Component.translatable("rewatch.export.ffmpeg.ok", ffmpegVersion == null ? "?" : ffmpegVersion);
+            ff = Component.literal("FFmpeg " + shortVersion(ffmpegVersion));
             dot = Theme.SHAKE;
         }
-        Theme.circle(g, ffmpegX + 2, ffmpegY + 3, 2, dot);
-        g.drawString(font, font.substrByWidth(ff, contentW - 8).getString(), ffmpegX + 8, ffmpegY, dot == Theme.SHAKE ? Theme.TEXT_DIM : dot, false);
+        Theme.circle(g, x + 2, footY + ROW / 2, 2, dot);
+        g.drawString(font, ff, x + 8, footY + (ROW - 8) / 2, dot == Theme.SHAKE ? Theme.TEXT_DIM : dot, false);
 
+        // One line above the footer: what went wrong, or what is missing.
         Component hint = null;
         int hintColor = Theme.TEXT_FAINT;
         if (status != null) {
             hint = status;
             hintColor = Theme.TEXT;
-        } else if (noPath != null) {
-            hint = noPath;
+        } else if (editor.timeline().keyframes().isEmpty()) {
+            hint = Component.translatable("rewatch.export.no_path");
             hintColor = Theme.WARNING;
-        } else if (settings.spherical) {
-            hint = Component.translatable("rewatch.export.spherical.cost", settings.rendersPerFrame(), settings.faceSize());
-        } else if (settings.motionBlur > 1) {
-            hint = Component.translatable("rewatch.export.blur.cost", settings.motionBlur);
+        } else if (ffmpegMissing()) {
+            hint = Component.translatable(resolvedEncoder() == ExportSettings.Encoder.PNG
+                    ? "rewatch.export.ffmpeg.missing.png" : "rewatch.export.ffmpeg.missing");
+            hintColor = Theme.WARNING;
         }
         if (hint != null) {
-            g.drawCenteredString(font, hint, width / 2, hintY, hintColor);
+            g.drawCenteredString(font, font.substrByWidth(hint, w).getString(), width / 2, hintY, hintColor);
         }
         if (menu != null) {
             menu.render(g, mouseX, mouseY);
@@ -652,5 +736,13 @@ public final class ExportScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, 0x90000000);
         Theme.roundedBox(g, panelX, panelY, panelW, panelH, Theme.PANEL | 0xFF000000, Theme.PANEL_BORDER);
+        // Title bar.
+        g.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + BAR, Theme.PANEL_LIGHT | 0xFF000000);
+        g.fill(panelX + 1, panelY + BAR, panelX + panelW - 1, panelY + BAR + 1, Theme.PANEL_BORDER);
+        for (int[] c : cards) {
+            Theme.roundedBox(g, c[0], c[1], c[2], c[3], Theme.PANEL_LIGHT | 0xFF000000, Theme.PANEL_BORDER);
+        }
+        // Footer line.
+        g.fill(panelX + 1, footY - 5, panelX + panelW - 1, footY - 4, Theme.PANEL_BORDER);
     }
 }

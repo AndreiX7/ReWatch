@@ -18,9 +18,9 @@ public final class Theme {
     public static final int BUTTON_HOVER = 0xFF364150;
     public static final int SELECTED = 0xFF35496A;
     public static final int SELECTED_TEXT = 0xFFA9CBFF;
-    public static final int ACCENT_WARM = 0xFFE0953A;
-    public static final int ACCENT_WARM_HOVER = 0xFFF2AA52;
-    public static final int ON_WARM = 0xFF1E1408;
+    public static final int ACCENT_WARM = 0xFFF0A84A;
+    public static final int ACCENT_WARM_HOVER = 0xFFFFBC63;
+    public static final int ON_WARM = 0xFF1B1206;
     public static final int DANGER = 0xFFFF8A80;
     public static final int TRACK = 0xFF1F252E;
     public static final int TRACK_ALT = 0xFF1A1F27;

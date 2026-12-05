@@ -53,7 +53,9 @@ public final class EditorScreen extends Screen {
     /** Kept across openings so the zoom and scroll of the timeline stay where the user left them. */
     private static final TimelineWidget TIMELINE = new TimelineWidget();
     /** Inspector sections the user folded away, kept across openings. */
+    /** Folded inspector sections, kept in the config so they stay folded between keyframes and sessions. */
     private static final Set<String> FOLDED = new HashSet<>();
+    private static boolean foldedLoaded;
     /** Set while the user flies with the right button held; the editor reopens when it is released. */
     public static boolean flyingFromEditor;
 
@@ -81,6 +83,8 @@ public final class EditorScreen extends Screen {
     private EntityPicker picker;
     /** Plain text labels in the inspector, drawn after the widgets. */
     private final List<Label> labels = new ArrayList<>();
+    /** Small captions above fields (yaw, pitch, roll) and notes, drawn fainter. */
+    private final List<Label> faintLabels = new ArrayList<>();
 
     private record Label(int x, int y, Component text) {
     }
@@ -168,6 +172,8 @@ public final class EditorScreen extends Screen {
         fields.clear();
         groups.clear();
         labels.clear();
+        faintLabels.clear();
+        inspectorTitleRight = Integer.MAX_VALUE;
         lensField = null;
         gradeLook = null;
         easingMenu = null;
@@ -444,24 +450,27 @@ public final class EditorScreen extends Screen {
         return add(new StudioButton(x, y, w, ROW, Component.translatable(key), icon, StudioButton.Style.NORMAL, action), tooltipKey, null);
     }
 
-    private StudioButton delete(int x, int y, int w) {
-        return add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.inspector.delete"), "trash", StudioButton.Style.DANGER, b -> {
-            editor.deleteSelected();
-            rebuild();
-        }), null, "Del");
-    }
-
     /**
      * A foldable section heading; returns whether the section is open. Folded sections keep the inspector short at
      * large GUI scales.
      */
     private boolean section(String id, String key, int x, int y, int w) {
+        if (!foldedLoaded) {
+            foldedLoaded = true;
+            for (String f : ReWatchConfig.FOLDED_SECTIONS.get().split(",")) {
+                if (!f.isBlank()) {
+                    FOLDED.add(f.trim());
+                }
+            }
+        }
         boolean open = !FOLDED.contains(id);
         add(new StudioButton(x - 2, y, w + 4, 12, Component.literal((open ? "▾ " : "▸ ")).append(Component.translatable(key)), null,
                 StudioButton.Style.HEADER, b -> {
             if (!FOLDED.remove(id)) {
                 FOLDED.add(id);
             }
+            ReWatchConfig.FOLDED_SECTIONS.set(String.join(",", new java.util.TreeSet<>(FOLDED)));
+            ReWatchConfig.FOLDED_SECTIONS.save();
             rebuild();
         }), null, null);
         return open;
@@ -470,6 +479,33 @@ public final class EditorScreen extends Screen {
     private void title(Component text, int color) {
         inspectorTitle = text;
         inspectorTitleColor = color;
+    }
+
+    /** Height of the inspector's title bar. */
+    private static final int BAR_H = 18;
+    /** Where the title text must stop (the time field and icons on the bar start there). */
+    private int inspectorTitleRight = Integer.MAX_VALUE;
+
+    /** The first row under the inspector's title bar. */
+    private int contentTop() {
+        return TOP_H + 4 + BAR_H + 5;
+    }
+
+    /**
+     * The inspector's title bar for a key: its kind on the left; its time (editable) and a delete button on the right.
+     */
+    private void titleBar(Component name, int color, DoubleSupplier time, DoubleConsumer setTime) {
+        title(name, color);
+        int right = inspectorX() + INSPECTOR_W - 4;
+        int by = TOP_H + 4 + (BAR_H - 14) / 2 + 1;
+        add(new StudioButton(right - 14, by, 14, 14, Component.empty(), "trash", StudioButton.Style.DANGER, b -> {
+            editor.deleteSelected();
+            rebuild();
+        }), "rewatch.inspector.delete", "Del");
+        int tw = 50;
+        int tx = right - 14 - 3 - tw;
+        fields.add(new NumberField(tx, by, tw, "", 0, time, setTime, 3));
+        inspectorTitleRight = tx - 4;
     }
 
     private CameraPose withFov(Keyframe k, double fov) {
@@ -486,34 +522,52 @@ public final class EditorScreen extends Screen {
 
     /** Compact on purpose: it has to fit beside the world at GUI scale 3 on a 1080p screen. */
     private void buildKeyframeInspector(Keyframe k) {
-        title(Component.translatable("rewatch.inspector.keyframe", ReplaySession.formatTime(k.timeMs)), Theme.KEYFRAME);
+        titleBar(Component.translatable("rewatch.inspector.title.camera"), Theme.KEYFRAME, () -> k.timeMs / 1000.0, v -> {
+            long t = Math.max(0, Math.min(session.durationMs(), Math.round(v * 1000)));
+            if (t != k.timeMs) {
+                editor.beginEdit("Retime keyframe");
+                editor.timeline().retime(k, t);
+                editor.changed();
+            }
+        });
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
+        int y = contentTop();
         int half = (w - 2) / 2;
+        smallIcon("rewatch.inspector.use_view", "camera", x, y, half, b -> {
+            editor.beginEdit("Update keyframe");
+            k.pose = editor.storedPose(k.attach, session.camera().currentPose(), k.timeMs);
+            editor.changed();
+        }, "rewatch.inspector.use_view.tip");
+        smallIcon("rewatch.inspector.go_to", "target", x + half + 2, y, half, b -> goTo(k), "rewatch.inspector.go_to.tip");
+        y += ROW + 4;
+        int third = (w - 4) / 3;
         if (section("position", "rewatch.inspector.section.position", x, y, w)) {
             y += 13;
-            fields.add(new NumberField(x, y, w, "rewatch.inspector.time", 46, () -> k.timeMs / 1000.0, v -> {
-                long t = Math.max(0, Math.min(session.durationMs(), Math.round(v * 1000)));
-                if (t != k.timeMs) {
-                    editor.beginEdit("Retime keyframe");
-                    editor.timeline().retime(k, t);
-                    editor.changed();
-                }
-            }, 3));
-            y += 15;
-            int third = (w - 4) / 3;
             fields.add(new NumberField(x, y, third, "X", 8, () -> k.pose.x(), v -> setPose(k, k.pose.withPosition(v, k.pose.y(), k.pose.z())), 2));
             fields.add(new NumberField(x + third + 2, y, third, "Y", 8, () -> k.pose.y(), v -> setPose(k, k.pose.withPosition(k.pose.x(), v, k.pose.z())), 2));
             fields.add(new NumberField(x + 2 * (third + 2), y, third, "Z", 8, () -> k.pose.z(), v -> setPose(k, k.pose.withPosition(k.pose.x(), k.pose.y(), v)), 2));
-            y += 15;
-            fields.add(new NumberField(x, y, half, "rewatch.inspector.yaw", 26, () -> k.pose.yaw(), v -> setPose(k, rot(k, (float) v, k.pose.pitch(), k.pose.roll(), k.pose.fov())), 1));
-            fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.pitch", 26, () -> k.pose.pitch(), v -> setPose(k, rot(k, k.pose.yaw(), (float) Math.max(-90, Math.min(90, v)), k.pose.roll(), k.pose.fov())), 1));
-            y += 15;
+            y += 16;
+            // Turning: yaw, pitch and roll on one row, named above their fields.
+            String[] names = {"rewatch.inspector.yaw", "rewatch.inspector.pitch", "rewatch.inspector.roll"};
+            for (int i = 0; i < 3; i++) {
+                faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.translatable(names[i])));
+            }
+            y += 10;
+            fields.add(new NumberField(x, y, third, "", 0, () -> k.pose.yaw(), v -> setPose(k, rot(k, (float) v, k.pose.pitch(), k.pose.roll(), k.pose.fov())), 1));
+            fields.add(new NumberField(x + third + 2, y, third, "", 0, () -> k.pose.pitch(), v -> setPose(k, rot(k, k.pose.yaw(), (float) Math.max(-90, Math.min(90, v)), k.pose.roll(), k.pose.fov())), 1));
+            fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> k.pose.roll(), v -> setPose(k, rot(k, k.pose.yaw(), k.pose.pitch(), (float) v, k.pose.fov())), 1));
+            y += 18;
+        } else {
+            y += 14;
+        }
+
+        if (section("lens", "rewatch.inspector.section.lens", x, y, w)) {
+            y += 13;
             // Zoom as a lens in mm (full frame), with the same value as a field of view beside it.
-            lensField = new NumberField(x, y, half, "rewatch.inspector.lens_mm", 26, () -> FocalLength.fromFov(k.pose.fov()),
+            lensField = new NumberField(x, y, half, "rewatch.inspector.lens_mm", 18, () -> FocalLength.fromFov(k.pose.fov()),
                     v -> setPose(k, withFov(k, FocalLength.toFov(v))), 1);
             fields.add(lensField);
-            fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.fov", 26, () -> k.pose.fov(),
+            fields.add(new NumberField(x + half + 2, y, half, "rewatch.inspector.fov", 22, () -> k.pose.fov(),
                     v -> setPose(k, withFov(k, FocalLength.clampFov(v))), 1).dim());
             y += 15;
             int presets = FocalLength.PRESETS.length;
@@ -526,16 +580,7 @@ public final class EditorScreen extends Screen {
                     rebuild();
                 }).selected(Math.abs(mm - lens) < 0.5), "rewatch.inspector.lens_preset.tip", null);
             }
-            y += 15;
-            fields.add(new NumberField(x, y, half, "rewatch.inspector.roll", 26, () -> k.pose.roll(), v -> setPose(k, rot(k, k.pose.yaw(), k.pose.pitch(), (float) v, k.pose.fov())), 1));
-            y += 16;
-            smallIcon("rewatch.inspector.use_view", "camera", x, y, half, b -> {
-                editor.beginEdit("Update keyframe");
-                k.pose = editor.storedPose(k.attach, session.camera().currentPose(), k.timeMs);
-                editor.changed();
-            }, "rewatch.inspector.use_view.tip");
-            smallIcon("rewatch.inspector.go_to", "target", x + half + 2, y, half, b -> goTo(k), "rewatch.inspector.go_to.tip");
-            y += ROW + 4;
+            y += 17;
         } else {
             y += 14;
         }
@@ -543,37 +588,42 @@ public final class EditorScreen extends Screen {
         if (section("motion", "rewatch.inspector.section.motion", x, y, w)) {
             y += 13;
             // Hold: no movement from here until the next keyframe (where the camera cuts to it).
-            Toggle hold = new Toggle(x, y, Component.translatable("rewatch.inspector.hold"), k.easing == Easing.HOLD,
-                    on -> toggleHold(k));
+            boolean held = k.easing == Easing.HOLD;
+            Toggle hold = new Toggle(x, y, Component.translatable("rewatch.inspector.hold"), held, on -> toggleHold(k));
             hold.setTooltip(tip("rewatch.inspector.hold.tip", "Ctrl+H"));
             addRenderableWidget(hold);
             y += 16;
-            // Motion into the next keyframe: easing (with its curve), path shape and even speed.
-            add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
-                    b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
-                        editor.beginEdit("Change easing");
-                        k.easing = e;
-                        editor.changed();
-                        rebuild();
-                    })).dropdown(), "rewatch.inspector.easing.tip", null);
-            y += ROW + 2;
-            curveX = x;
-            curveY = y;
-            int rx = x + CURVE_W + 4, rw = w - CURVE_W - 4;
-            small(k.shape == Keyframe.PathShape.SMOOTH ? "rewatch.inspector.shape.smooth" : "rewatch.inspector.shape.linear",
-                    rx, y, rw, b -> {
-                        editor.beginEdit("Change path shape");
-                        k.shape = k.shape == Keyframe.PathShape.SMOOTH ? Keyframe.PathShape.LINEAR : Keyframe.PathShape.SMOOTH;
-                        editor.changed();
-                        rebuild();
-                    }, "rewatch.inspector.shape.tip");
-            small(k.constantSpeed ? "rewatch.inspector.constant.on" : "rewatch.inspector.constant.off", rx, y + ROW + 2, rw, b -> {
-                editor.beginEdit("Toggle constant speed");
-                k.constantSpeed = !k.constantSpeed;
-                editor.changed();
-                rebuild();
-            }, "rewatch.inspector.constant.tip").selected(k.constantSpeed);
-            y += Math.max(CURVE_H, ROW * 2 + 2) + 4;
+            if (!held) {
+                // Motion into the next keyframe: easing (with its curve), path shape and even speed.
+                add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
+                        b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
+                            editor.beginEdit("Change easing");
+                            k.easing = e;
+                            editor.changed();
+                            rebuild();
+                        })).dropdown(), "rewatch.inspector.easing.tip", null);
+                y += ROW + 2;
+                curveX = x;
+                curveY = y;
+                int rx = x + CURVE_W + 4, rw = w - CURVE_W - 4;
+                small(k.shape == Keyframe.PathShape.SMOOTH ? "rewatch.inspector.shape.smooth" : "rewatch.inspector.shape.linear",
+                        rx, y, rw, b -> {
+                            editor.beginEdit("Change path shape");
+                            k.shape = k.shape == Keyframe.PathShape.SMOOTH ? Keyframe.PathShape.LINEAR : Keyframe.PathShape.SMOOTH;
+                            editor.changed();
+                            rebuild();
+                        }, "rewatch.inspector.shape.tip");
+                small(k.constantSpeed ? "rewatch.inspector.constant.on" : "rewatch.inspector.constant.off", rx, y + ROW + 2, rw, b -> {
+                    editor.beginEdit("Toggle constant speed");
+                    k.constantSpeed = !k.constantSpeed;
+                    editor.changed();
+                    rebuild();
+                }, "rewatch.inspector.constant.tip").selected(k.constantSpeed);
+                y += Math.max(CURVE_H, ROW * 2 + 2) + 4;
+            } else {
+                faintLabels.add(new Label(x, y, Component.translatable("rewatch.inspector.hold.note")));
+                y += 12;
+            }
             // Dolly zoom into this keyframe.
             boolean first = editor.timeline().keyframes().indexOf(k) <= 0;
             Toggle keep = new Toggle(x, y - 2, Component.translatable("rewatch.inspector.keep_subject"), k.keepSubject, on -> {
@@ -598,38 +648,62 @@ public final class EditorScreen extends Screen {
 
         if (section("aim", "rewatch.inspector.section.aim", x, y, w)) {
             y += 13;
-            small(k.lookAt == null ? "rewatch.inspector.look_at" : "rewatch.inspector.look_at.clear", x, y, half, b -> {
-                editor.beginEdit("Look at");
-                if (k.lookAt != null) {
-                    k.lookAt = null;
-                } else {
-                    k.lookAt = aimedTarget();
-                    if (k.lookAt == null) {
-                        flash(Component.translatable("rewatch.inspector.nothing_aimed"));
-                    }
-                }
-                editor.changed();
-                rebuild();
-            }, "rewatch.inspector.look_at.tip").selected(k.lookAt != null);
-            small("rewatch.inspector.orbit", x + half + 2, y, half, b -> makeOrbit(k), "rewatch.inspector.orbit.tip");
-            y += ROW + 2;
-            // Attach: the camera rides along with an entity from this keyframe.
+            // How the camera points: free, at a target, around one (makes orbit keys), or riding an entity.
             Attach at = k.attach;
-            int dw = at == null ? w : w - ROW - 2;
-            add(new StudioButton(x, y, dw, ROW, at == null ? Component.translatable("rewatch.inspector.attach")
-                    : Component.literal(attachName(at)), "attach", StudioButton.Style.NORMAL,
-                    b -> openPicker(k, b.getY())).dropdown().selected(at != null), "rewatch.inspector.attach.tip", null);
+            int[] box = {x, y, w, ROW};
+            groups.add(box);
+            int q = (w - 2) / 4;
+            String[] modes = {"rewatch.inspector.aim.free", "rewatch.inspector.aim.look", "rewatch.inspector.orbit", "rewatch.inspector.aim.attach"};
+            String[] tips = {"rewatch.inspector.aim.free.tip", "rewatch.inspector.look_at.tip", "rewatch.inspector.orbit.tip", "rewatch.inspector.attach.tip"};
+            boolean[] on = {k.lookAt == null && at == null, k.lookAt != null, false, at != null};
+            for (int i = 0; i < 4; i++) {
+                int mode = i;
+                int bx = x + 1 + i * q, bw = i == 3 ? x + w - 1 - bx : q;
+                add(new StudioButton(bx, y + 1, bw, ROW - 2, Component.translatable(modes[i]), null, StudioButton.Style.GROUP, b -> {
+                    switch (mode) {
+                        case 0 -> {
+                            if (k.lookAt != null || k.attach != null) {
+                                editor.beginEdit("Free aim");
+                                k.lookAt = null;
+                                if (k.attach != null) {
+                                    editor.remount(k, null);
+                                }
+                                editor.changed();
+                            }
+                        }
+                        case 1 -> {
+                            editor.beginEdit("Look at");
+                            if (k.lookAt != null) {
+                                k.lookAt = null;
+                            } else {
+                                k.lookAt = aimedTarget();
+                                if (k.lookAt == null) {
+                                    flash(Component.translatable("rewatch.inspector.nothing_aimed"));
+                                }
+                            }
+                            editor.changed();
+                        }
+                        case 2 -> makeOrbit(k);
+                        default -> openPicker(k, b.getY());
+                    }
+                    rebuild();
+                }).selected(on[i]), tips[i], null);
+            }
+            y += ROW + 3;
             if (at != null) {
+                // What it rides: change it from the list, or let go.
+                add(new StudioButton(x, y, w - ROW - 2, ROW, Component.literal(attachName(at)), "attach", StudioButton.Style.NORMAL,
+                        b -> openPicker(k, b.getY())).dropdown().selected(true), "rewatch.inspector.attach.tip", null);
                 add(new StudioButton(x + w - ROW, y, ROW, ROW, Component.empty(), "close", StudioButton.Style.NORMAL, b -> {
                     editor.beginEdit("Detach");
                     editor.remount(k, null);
                     editor.changed();
                     rebuild();
                 }), "rewatch.inspector.detach.tip", null);
-                y += ROW + 2;
-                Toggle turn = new Toggle(x, y, Component.translatable("rewatch.inspector.attach.turn"), at.turn(), on -> {
+                y += ROW + 3;
+                Toggle turn = new Toggle(x, y, Component.translatable("rewatch.inspector.attach.turn"), at.turn(), v -> {
                     editor.beginEdit("Attach turning");
-                    editor.remount(k, k.attach.withTurn(on));
+                    editor.remount(k, k.attach.withTurn(v));
                     editor.changed();
                 });
                 turn.setTooltip(tip("rewatch.inspector.attach.turn.tip", null));
@@ -649,13 +723,8 @@ public final class EditorScreen extends Screen {
                 });
                 seg.setTooltip(tip("rewatch.inspector.attach.smooth.tip", null));
                 addRenderableWidget(seg);
-                y -= 2;
             }
-            y += ROW + 4;
-        } else {
-            y += 14;
         }
-        delete(x, y, w);
     }
 
     private static int smoothingIndex(double smoothing) {
@@ -784,18 +853,16 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildSpeedInspector(SpeedKey s) {
-        title(Component.translatable("rewatch.inspector.speed_key"), Theme.SPEED);
-        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
-        fields.add(new NumberField(x, y, w, "rewatch.inspector.time", 46, () -> s.timeMs() / 1000.0, v -> {
+        titleBar(Component.translatable("rewatch.inspector.title.speed"), Theme.SPEED, () -> s.timeMs() / 1000.0, v -> {
             SpeedKey cur = selectedSpeedKey();
             if (cur != null) {
                 editor.beginEdit("Retime speed key");
                 editor.timeline().replaceSpeedKey(cur.withTime(Math.max(0, Math.round(v * 1000))));
                 editor.changed();
             }
-        }, 3));
-        y += 16;
+        });
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = contentTop();
         fields.add(new NumberField(x, y, w, "rewatch.inspector.speed", 46, () -> {
             SpeedKey cur = selectedSpeedKey();
             return cur == null ? 1 : cur.speed();
@@ -819,20 +886,22 @@ public final class EditorScreen extends Screen {
                     rebuild();
                 })).dropdown(), "rewatch.inspector.easing.tip", null);
         y += ROW + 4;
-        delete(x, y, w);
     }
 
-    /** Time and easing rows shared by lens and shake keys. Returns the y below them. */
-    private int trackKeyRows(TrackKey<?> k, com.wendify.rewatch.timeline.Track<?> track, int x, int y, int w, String what) {
-        fields.add(new NumberField(x, y, w, "rewatch.inspector.time", 46, () -> k.timeMs / 1000.0, v -> {
+    /** The title bar of a lens, shake or grade key: its kind, its time and delete. */
+    private void trackTitleBar(String nameKey, int color, TrackKey<?> k, com.wendify.rewatch.timeline.Track<?> track, String what) {
+        titleBar(Component.translatable(nameKey), color, () -> k.timeMs / 1000.0, v -> {
             long t = Math.max(0, Math.min(session.durationMs(), Math.round(v * 1000)));
             if (t != k.timeMs) {
                 editor.beginEdit("Retime " + what);
                 retime(track, k, t);
                 editor.changed();
             }
-        }, 3));
-        y += 16;
+        });
+    }
+
+    /** The easing row shared by lens, shake and grade keys. Returns the y below it. */
+    private int trackKeyRows(TrackKey<?> k, com.wendify.rewatch.timeline.Track<?> track, int x, int y, int w, String what) {
         add(new StudioButton(x, y, w, ROW, Component.literal(k.easing.label()), null, StudioButton.Style.NORMAL,
                 b -> easingMenu = new EasingMenu(b.getX(), b.getY() + ROW, k.easing, e -> {
                     editor.beginEdit("Change easing");
@@ -849,9 +918,9 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildLensKeyInspector(TrackKey<Focus> k) {
-        title(Component.translatable("rewatch.inspector.lens_key", ReplaySession.formatTime(k.timeMs)), Theme.LENS);
+        trackTitleBar("rewatch.inspector.title.lens", Theme.LENS, k, editor.timeline().lens(), "lens key");
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
+        int y = contentTop();
         int half = (w - 2) / 2;
         y = trackKeyRows(k, editor.timeline().lens(), x, y, w, "lens key");
         y = buildFocusRows(x, y, w, () -> k.value, f -> {
@@ -876,17 +945,15 @@ public final class EditorScreen extends Screen {
             rebuild();
         }, "rewatch.inspector.dof_preview.tip").selected(DepthOfField.livePreview());
         y += ROW + 4;
-        delete(x, y, w);
     }
 
     private void buildShakeKeyInspector(TrackKey<Shake> k) {
-        title(Component.translatable("rewatch.inspector.shake_key", ReplaySession.formatTime(k.timeMs)), Theme.SHAKE);
+        trackTitleBar("rewatch.inspector.title.shake", Theme.SHAKE, k, editor.timeline().shake(), "shake key");
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
+        int y = contentTop();
         y = trackKeyRows(k, editor.timeline().shake(), x, y, w, "shake key");
         y = buildShakeRows(x, y, w, k);
         y += 2;
-        delete(x, y, w);
     }
 
     // ------------------------------------------------------------------ colour grade
@@ -934,9 +1001,9 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildGradeKeyInspector(TrackKey<Grade> k) {
-        title(Component.translatable("rewatch.inspector.grade_key", ReplaySession.formatTime(k.timeMs)), Theme.GRADE);
+        trackTitleBar("rewatch.inspector.title.grade", Theme.GRADE, k, editor.timeline().grade(), "grade key");
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
+        int y = contentTop();
         int half = (w - 2) / 2;
         y = trackKeyRows(k, editor.timeline().grade(), x, y, w, "grade key");
 
@@ -1028,7 +1095,6 @@ public final class EditorScreen extends Screen {
             y += 14;
         }
         y += 2;
-        delete(x, y, w);
     }
 
     private void openPresetMenu(TrackKey<Grade> k, int x, int y) {
@@ -1101,7 +1167,7 @@ public final class EditorScreen extends Screen {
     private void buildLensInspector() {
         title(Component.translatable("rewatch.inspector.lens"), Theme.LENS);
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
-        int y = TOP_H + 20;
+        int y = contentTop();
         y = buildFocusRows(x, y, w, () -> session.camera().focus(), f -> session.camera().setFocus(f), LIVE_FOCUS);
         small(DepthOfField.livePreview() ? "rewatch.inspector.dof_preview.on" : "rewatch.inspector.dof_preview.off", x, y, w, b -> {
             DepthOfField.setLivePreview(!DepthOfField.livePreview());
@@ -1430,9 +1496,14 @@ public final class EditorScreen extends Screen {
         if (inspectorVisible()) {
             int ix = inspectorX();
             Theme.panel(g, ix, TOP_H + 4, INSPECTOR_W, height - TOP_H - 8);
-            g.fill(ix + 1, TOP_H + 5, ix + INSPECTOR_W - 1, TOP_H + 17, Theme.PANEL_LIGHT);
-            g.fill(ix + 1, TOP_H + 17, ix + INSPECTOR_W - 1, TOP_H + 18, Theme.PANEL_BORDER);
-            g.drawString(font, inspectorTitle, ix + 6, TOP_H + 7, inspectorTitleColor, false);
+            int barBottom = TOP_H + 4 + BAR_H;
+            g.fill(ix + 1, TOP_H + 5, ix + INSPECTOR_W - 1, barBottom, Theme.PANEL_LIGHT);
+            g.fill(ix + 1, barBottom, ix + INSPECTOR_W - 1, barBottom + 1, Theme.PANEL_BORDER);
+            int midY = TOP_H + 4 + BAR_H / 2;
+            Theme.diamond(g, ix + 9, midY, 3, inspectorTitleColor);
+            int titleRight = Math.min(ix + INSPECTOR_W - 6, inspectorTitleRight);
+            g.drawString(font, font.plainSubstrByWidth(inspectorTitle.getString(), titleRight - (ix + 16)), ix + 16, midY - 4,
+                    Theme.TEXT, false);
         }
         for (int[] box : groups) {
             Theme.rounded(g, box[0], box[1], box[2], box[3], Theme.GROUP);
@@ -1449,6 +1520,9 @@ public final class EditorScreen extends Screen {
         }
         for (Label l : labels) {
             g.drawString(font, l.text(), l.x(), l.y(), Theme.TEXT_DIM, false);
+        }
+        for (Label l : faintLabels) {
+            g.drawString(font, l.text(), l.x(), l.y(), Theme.TEXT_FAINT, false);
         }
         Keyframe k = editor.selected();
         if (k != null && curveX != Integer.MIN_VALUE) {

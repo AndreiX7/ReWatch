@@ -114,7 +114,14 @@ public class StudioButton extends Button {
             g.disableScissor();
             return;
         }
+        int right = x + w - 4;
+        if (style == Style.ACCENT && font.width(text) <= right - left) {
+            // Dark text on the orange: no shadow, which would smear it.
+            int tx = left + (right - left - font.width(text)) / 2;
+            g.drawString(font, text, tx, (2 * y + h - 9) / 2 + 1, fg | 0xFF000000, false);
+            return;
+        }
         // Minecraft's own label drawing: centred, and scrolling when it does not fit.
-        AbstractWidget.renderScrollingString(g, font, text, left, y, x + w - 4, y + h, fg | 0xFF000000);
+        AbstractWidget.renderScrollingString(g, font, text, left, y, right, y + h, fg | 0xFF000000);
     }
 }
