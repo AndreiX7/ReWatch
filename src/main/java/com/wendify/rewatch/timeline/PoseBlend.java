@@ -54,7 +54,8 @@ public final class PoseBlend {
         return blend(a.value, b.value, u);
     }
 
-    private static Frame whole(Pose p) {
+    /** One key's pose on its own, as it shows while that key holds (its pin and freeze included). */
+    public static Frame whole(Pose p) {
         return new Frame(p.root(), p.bones(), p.pin(), p.pin(), 1, p.freeze());
     }
 

@@ -82,12 +82,34 @@ public final class ActorDirector {
     }
 
     public static boolean isEmpty() {
-        return FRAME.isEmpty();
+        return ghost == null && FRAME.isEmpty();
     }
 
     @Nullable
     public static Resolved get(Entity e) {
+        if (ghost != null && e == ghostOf) {
+            return ghost;
+        }
         return FRAME.isEmpty() ? null : FRAME.get(e.getId());
+    }
+
+    // The onion skin's ghost: for the length of one ghost draw, this entity resolves to the given pose instead.
+    @Nullable private static Entity ghostOf;
+    @Nullable private static Resolved ghost;
+
+    /**
+     * Makes {@link #get} answer with a ghost pose for one entity until {@link #endGhost()} (no mouth, no look: just
+     * the key's pose). Render thread only; for the onion skin's draws.
+     */
+    public static void beginGhost(Entity e, PoseBlend.Frame pose) {
+        Resolved real = FRAME.isEmpty() ? null : FRAME.get(e.getId());
+        ghostOf = e;
+        ghost = new Resolved(real == null ? null : real.actor(), pose, false, null, null);
+    }
+
+    public static void endGhost() {
+        ghostOf = null;
+        ghost = null;
     }
 
     /** The mouth to draw on an entity this frame, or null. */
