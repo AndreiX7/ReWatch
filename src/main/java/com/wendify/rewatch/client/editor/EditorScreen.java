@@ -1665,6 +1665,12 @@ public final class EditorScreen extends Screen {
 
     /** The clip menu for an actor; directional clips use the side a hit came from (FRONT when unknown). */
     void openClipMenu(com.wendify.rewatch.timeline.Actor a, int x, int y, @Nullable Float fromYaw, long at) {
+        openClipMenu(a, x, y, fromYaw, at, java.util.List.of());
+    }
+
+    /** The clip menu; {@code suggested} (the clips that fit the event clicked, best first) come first, in orange. */
+    void openClipMenu(com.wendify.rewatch.timeline.Actor a, int x, int y, @Nullable Float fromYaw, long at,
+                      java.util.List<com.wendify.rewatch.timeline.Clips.Clip> suggested) {
         Entity e = actorEntity(a);
         if (e == null) {
             flash(Component.translatable("rewatch.clip.no_entity"));
@@ -1675,14 +1681,30 @@ public final class EditorScreen extends Screen {
         com.wendify.rewatch.timeline.Clips.Side side = fromYaw == null ? com.wendify.rewatch.timeline.Clips.Side.FRONT
                 : com.wendify.rewatch.timeline.Clips.Side.of(fromYaw, e instanceof net.minecraft.world.entity.LivingEntity l ? l.yBodyRot : e.getYRot());
         ContextMenu menu = new ContextMenu(x, y);
+        java.util.List<com.wendify.rewatch.timeline.Clips.Clip> order = new java.util.ArrayList<>();
+        for (com.wendify.rewatch.timeline.Clips.Clip clip : suggested) {
+            if (!clip.needsLimbs() || limbs) {
+                order.add(clip);
+            }
+        }
+        int firstRest = order.size();
         for (com.wendify.rewatch.timeline.Clips.Clip clip : com.wendify.rewatch.timeline.Clips.Clip.values()) {
-            if (clip.needsLimbs() && !limbs) {
-                continue;
+            if (!order.contains(clip) && (!clip.needsLimbs() || limbs)) {
+                order.add(clip);
+            }
+        }
+        for (int i = 0; i < order.size(); i++) {
+            com.wendify.rewatch.timeline.Clips.Clip clip = order.get(i);
+            if (i == firstRest && firstRest > 0) {
+                menu.separator();
             }
             Component label = Component.translatable("rewatch.clip." + clip.id());
             if (clip.directional() && fromYaw != null) {
                 label = Component.translatable("rewatch.clip.from", label,
                         Component.translatable("rewatch.clip.side." + side.name().toLowerCase(java.util.Locale.ROOT)));
+            }
+            if (i < firstRest) {
+                label = label.copy().withColor(Theme.ACCENT_WARM & 0xFFFFFF);
             }
             menu.addLiteral(label, false, () -> {
                 editor.insertClipAt(a, clip, at, e.getBbWidth(), e.getBbHeight(), limbs, side);
@@ -2553,7 +2575,8 @@ public final class EditorScreen extends Screen {
         if (pendingClip != null && !session.isSeeking()) {
             TimelineWidget.EventHover ev = pendingClip;
             pendingClip = null;
-            openClipMenu(ev.actor(), pendingClipX, Math.max(TOP_H, pendingClipY - 200), ActorEvents.fromYaw(ev.event()), ev.event().timeMs());
+            openClipMenu(ev.actor(), pendingClipX, Math.max(TOP_H, pendingClipY - 200), ActorEvents.fromYaw(ev.event()), ev.event().timeMs(),
+                    ActorEvents.suggested(ev.event().kind()));
         }
         if (!selectionKey().equals(builtForSelection) || builtForTimelineCount != editor.timelines().size()
                 || builtForActive != editor.activeIndex() || builtForTimelineHeight != timelineHeight()) {

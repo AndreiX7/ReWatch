@@ -1,5 +1,6 @@
 package com.wendify.rewatch.client.editor;
 
+import com.wendify.rewatch.timeline.Clips.Clip;
 import com.wendify.rewatch.actor.EventScanner;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.replay.ReplaySession;
@@ -76,5 +77,18 @@ final class ActorEvents {
             return null;
         }
         return e.kind() == EventScanner.Kind.KNOCKBACK ? (e.yaw() + 180) % 360 : e.yaw();
+    }
+
+    /** The clips that fit an event best, best first: the clip menu lists them above the rest. */
+    static java.util.List<Clip> suggested(EventScanner.Kind kind) {
+        return switch (kind) {
+            case ARROW_HIT -> java.util.List.of(Clip.FALL_FLAT, Clip.FLINCH);
+            case KNOCKBACK -> java.util.List.of(Clip.KNOCKED_BACK, Clip.FLINCH);
+            case HURT -> java.util.List.of(Clip.FLINCH, Clip.KNOCKED_BACK);
+            case DEATH -> java.util.List.of(Clip.DEATH_FALL, Clip.FALL_FLAT);
+            case FALL -> java.util.List.of(Clip.KNEEL, Clip.GET_UP);
+            case BIG_FALL -> java.util.List.of(Clip.FALL_FLAT, Clip.GET_UP);
+            default -> java.util.List.of();
+        };
     }
 }
