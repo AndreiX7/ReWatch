@@ -17,6 +17,9 @@ final class ActorLanes {
 
     static List<TimelineWidget.Lane> extraLanes(Actor a, EditorState editor) {
         java.util.List<TimelineWidget.Lane> out = new java.util.ArrayList<>();
+        if (editor.curveShown(a)) {
+            out.add(TimelineWidget.Lane.CURVE);
+        }
         if (a.kind == Actor.Kind.PUPPET) {
             out.add(TimelineWidget.Lane.MOVE);
         }

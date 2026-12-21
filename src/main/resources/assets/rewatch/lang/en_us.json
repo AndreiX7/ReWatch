@@ -684,5 +684,12 @@
   "rewatch.part_control.step_forward": "Step forward",
   "rewatch.part_control.tip": "Tip",
   "rewatch.part_control.turn": "Turn",
-  "rewatch.part_control.roll": "Roll"
+  "rewatch.part_control.roll": "Roll",
+  "rewatch.track.curve": "Curve",
+  "rewatch.curve.hint.key": "Drag up or down to change this key",
+  "rewatch.curve.hint.handle": "Drag to shape the timing of this move (all parts)",
+  "rewatch.curve.hint.label": "Click to show another slider",
+  "rewatch.pose.curve": "Curve",
+  "rewatch.pose.curve_hide": "Hide curve",
+  "rewatch.pose.curve.tip": "Show this part over time under the actor: drag its dots and timing handles to fine-tune the motion"
 }

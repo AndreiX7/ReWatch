@@ -2193,7 +2193,7 @@ public final class EditorScreen extends Screen {
         return java.util.List.of();
     }
 
-    private static Component partName(String bone) {
+    static Component partName(String bone) {
         String key = "rewatch.part." + bone;
         if (net.minecraft.client.resources.language.I18n.exists(key)) {
             return Component.translatable(key);
@@ -2399,12 +2399,19 @@ public final class EditorScreen extends Screen {
     private void poseSlider(com.wendify.rewatch.timeline.Actor a, int x, int y, int w, Component label, double min, double max,
                             double step, double value, double def, java.util.function.DoubleFunction<String> fmt,
                             java.util.function.BiFunction<Pose, Double, Pose> change, @Nullable String tipKey) {
+        int curveIndex = sliderCurveControl;
+        sliderCurveControl = -1;
         com.wendify.rewatch.client.ui.StudioSlider sl = new com.wendify.rewatch.client.ui.StudioSlider(x, y, w, ROW, label,
                 min, max, step, value, def, fmt, v -> {
             TrackKey<Pose> k = poseTarget(a);
             k.value = change.apply(k.value, v);
             editor.changed();
-        }).onStart(() -> editor.beginEdit("Pose " + label.getString())).onEnd(() -> {
+        }).onStart(() -> {
+            editor.beginEdit("Pose " + label.getString());
+            if (curveIndex >= 0) {
+                editor.setCurveControl(curveIndex);
+            }
+        }).onEnd(() -> {
             selectPendingPose(a);
             rebuild();
         }).fill(0xFF4E7A3E);
@@ -2413,6 +2420,9 @@ public final class EditorScreen extends Screen {
         }
         addRenderableWidget(sl);
     }
+
+    /** Which slider of the part the next poseSlider is (the curve lane then shows it while it is dragged); -1 none. */
+    private int sliderCurveControl = -1;
 
     private static String degrees(double v) {
         return Math.round(v) + "\u00b0";
@@ -2442,7 +2452,9 @@ public final class EditorScreen extends Screen {
                 y = partPickerRow(parts, p -> shown != null && shown.bones().containsKey(p), x, y, w);
                 String bone = poseBone;
                 Pose.Bone cur = shown == null ? null : shown.bones().get(bone);
+                int ci = 0;
                 for (com.wendify.rewatch.timeline.PartControls c : com.wendify.rewatch.timeline.PartControls.of(bone)) {
+                    sliderCurveControl = ci++;
                     poseSlider(a, x, y, w, Component.translatable("rewatch.part_control." + c.id()), c.min(), c.max(), 1,
                             c.toSlider(cur), 0, EditorScreen::degrees, (p, v) -> {
                         Pose.Bone b = p.bones().getOrDefault(bone, Pose.Bone.of(0, 0, 0));
@@ -2450,11 +2462,17 @@ public final class EditorScreen extends Screen {
                     }, "rewatch.pose.slider.tip");
                     y += ROW + 2;
                 }
-                small("rewatch.actor.part_reset", x, y, w, b -> {
+                int half = (w - 2) / 2;
+                small("rewatch.actor.part_reset", x, y, half, b -> {
                     if (shown != null && shown.bones().containsKey(bone)) {
                         easyEdit(a, "Reset " + bone, p -> p.withBone(bone, null));
                     }
                 }, "rewatch.actor.part_reset.tip");
+                boolean curveOn = editor.curveShown(a);
+                small(curveOn ? "rewatch.pose.curve_hide" : "rewatch.pose.curve", x + half + 2, y, w - half - 2, b -> {
+                    editor.showCurve(curveOn ? null : a);
+                    rebuild();
+                }, "rewatch.pose.curve.tip");
                 y += ROW + 4;
             } else {
                 y += SECTION_CLOSED;
@@ -2552,6 +2570,9 @@ public final class EditorScreen extends Screen {
     }
 
     private void updateGizmo(int mouseX, int mouseY) {
+        if (poseBone != null) {
+            editor.setCurveBone(poseBone);
+        }
         Entity e = posingEntity();
         if (e == null) {
             hoveredPart = null;

@@ -55,7 +55,9 @@ public final class TimelineWidget {
         /** Mouth shapes over time. */
         MOUTH(14, "mouth", "rewatch.track.mouth", Theme.MOUTH),
         /** A recorded actor's hide/show keys. */
-        HIDE(12, "eye_off", "rewatch.track.hide", Theme.TEXT_DIM);
+        HIDE(12, "eye_off", "rewatch.track.hide", Theme.TEXT_DIM),
+        /** One part's value over time, with timing handles (shown on request). */
+        CURVE(58, "path", "rewatch.track.curve", Theme.ACTOR);
 
         final int height;
         final String icon;
@@ -87,7 +89,7 @@ public final class TimelineWidget {
     @Nullable
     private ActorHover actorHover;
 
-    private enum Drag { NONE, PLAYHEAD, ACTOR_KEY, VOICE, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
+    private enum Drag { NONE, PLAYHEAD, CURVE, ACTOR_KEY, VOICE, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
 
     private Drag drag = Drag.NONE;
     private int dragId;
@@ -307,6 +309,8 @@ public final class TimelineWidget {
     // ------------------------------------------------------------------ drawing
 
     public void render(GuiGraphics g, EditorState editor, int mouseX, int mouseY, boolean interactive) {
+        lastMouseX = interactive ? mouseX : -1000;
+        lastMouseY = interactive ? mouseY : -1000;
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
         ReplaySession session = editor.session();
@@ -744,6 +748,8 @@ public final class TimelineWidget {
                 Theme.square(g, xAt(k.timeMs), mid, selected == k ? 4 : 3, selected == k ? Theme.KEYFRAME_SELECTED
                         : hovered ? Theme.TEXT : Boolean.TRUE.equals(k.value) ? Theme.TEXT_DIM : Theme.ACTOR);
             }
+        } else if (row.lane() == Lane.CURVE) {
+            CurveLane.draw(this, g, editor, a, top, h, lastMouseX, lastMouseY);
         } else {
             ActorLanes.draw(this, g, editor, row, top, actorHover);
         }
@@ -817,6 +823,16 @@ public final class TimelineWidget {
     int left() {
         return trackLeft();
     }
+
+    int trackLeftX() {
+        return trackLeft();
+    }
+
+    @Nullable
+    private CurveLane.Grab curveGrab;
+    private Actor curveActor;
+    private int curveRowIndex;
+    private int lastMouseX, lastMouseY;
 
     int right() {
         return trackLeft() + trackWidth();
@@ -1086,6 +1102,27 @@ public final class TimelineWidget {
             dragOffsetMs = msAt(mx) - voice.startMs;
             return true;
         }
+        if (actorIndex >= 0 && actorRows.get(actorIndex).lane() == Lane.CURVE) {
+            ActorRow row = actorRows.get(actorIndex);
+            int top = actorRowTop(actorIndex);
+            CurveLane.Grab grab = CurveLane.grabAt(this, editor, row.actor(), top, row.lane().height, mx, my);
+            if (grab != null && grab.handle() == 3) {
+                editor.cycleCurveControl();
+                return true;
+            }
+            if (grab != null) {
+                editor.selectActor(row.actor().id, grab.keyId());
+                curveGrab = grab;
+                curveActor = row.actor();
+                curveRowIndex = actorIndex;
+                drag = Drag.CURVE;
+                CurveLane.beginDrag();
+                return true;
+            }
+            drag = Drag.PLAYHEAD;
+            session.seek(snap(msAt(mx)));
+            return true;
+        }
         ActorHover ah = actorHitTest(mx, my);
         if (ah != null) {
             if (ah.key() != null) {
@@ -1221,6 +1258,15 @@ public final class TimelineWidget {
                     }
                 }
             }
+            case CURVE -> {
+                if (curveGrab != null && curveActor != null && curveRowIndex < actorRows.size()) {
+                    int top = actorRowTop(curveRowIndex);
+                    if (CurveLane.drag(this, editor, curveActor, curveGrab, top, Lane.CURVE.height, mx, my,
+                            () -> startEdit(editor, curveGrab.handle() == 0 ? "Change curve key" : "Shape timing"))) {
+                        editor.changed();
+                    }
+                }
+            }
             case ACTOR_KEY -> {
                 Actor a = editor.selectedActor();
                 TrackKey<?> k = editor.selectedActorKey();
@@ -1292,6 +1338,10 @@ public final class TimelineWidget {
     }
 
     public boolean mouseReleased() {
+        if (drag == Drag.CURVE) {
+            CurveLane.endDrag();
+            curveGrab = null;
+        }
         boolean was = drag != Drag.NONE;
         drag = Drag.NONE;
         return was;

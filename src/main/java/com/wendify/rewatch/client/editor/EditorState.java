@@ -424,6 +424,42 @@ public final class EditorState {
 
     // ------------------------------------------------------------------ actors
 
+    /** The actor whose curve lane is open (-1: none), the part it shows and which of its sliders. */
+    private int curveActor = -1;
+    private String curveBone = "head";
+    private int curveControl;
+
+    public boolean curveShown(Actor a) {
+        return a != null && a.id == curveActor;
+    }
+
+    public void showCurve(@Nullable Actor a) {
+        curveActor = a == null ? -1 : a.id;
+    }
+
+    public String curveBone() {
+        return curveBone;
+    }
+
+    public void setCurveBone(String bone) {
+        if (bone != null && !bone.equals(curveBone)) {
+            curveBone = bone;
+            curveControl = 0;
+        }
+    }
+
+    public int curveControl() {
+        return curveControl;
+    }
+
+    public void setCurveControl(int i) {
+        curveControl = i;
+    }
+
+    public void cycleCurveControl() {
+        curveControl++;
+    }
+
     @Nullable
     public Actor selectedActor() {
         return selectedActor < 0 ? null : timeline().actor(selectedActor);
