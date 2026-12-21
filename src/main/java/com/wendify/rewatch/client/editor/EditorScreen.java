@@ -1163,6 +1163,7 @@ public final class EditorScreen extends Screen {
         } else {
             y += SECTION_CLOSED;
         }
+        y = buildPartRows(a, k, e, x, y, w);
         if (section("pose_body", "rewatch.actor.section.body", x, y, w)) {
             y += SECTION_OPEN;
             String[] turn = {"rewatch.actor.tip_back", "rewatch.inspector.yaw", "rewatch.actor.tip_side"};
@@ -1227,6 +1228,133 @@ public final class EditorScreen extends Screen {
         } else {
             y += SECTION_CLOSED;
         }
+    }
+
+    /** The body part chosen in a pose key's Parts section (kept while moving between keys). */
+    @Nullable
+    private static String poseBone;
+    /** Alt+dragging in the world turns the chosen part. */
+    private boolean draggingBone;
+
+    /** The parts an entity's model can pose, in display order. */
+    static java.util.List<String> partsOf(@Nullable Entity e) {
+        if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) {
+            return com.wendify.rewatch.actor.DragonRig.bones();
+        }
+        if (e != null && mc().getEntityRenderDispatcher().getRenderer(e)
+                instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?> lr) {
+            return com.wendify.rewatch.actor.Rigs.bones(lr.getModel());
+        }
+        return java.util.List.of();
+    }
+
+    private static Component partName(String bone) {
+        String key = "rewatch.part." + bone;
+        if (net.minecraft.client.resources.language.I18n.exists(key)) {
+            return Component.translatable(key);
+        }
+        String plain = bone.replace('/', ' ').replace('_', ' ');
+        return Component.literal(Character.toUpperCase(plain.charAt(0)) + plain.substring(1));
+    }
+
+    @Nullable
+    private static Pose.Bone boneOf(TrackKey<Pose> k, String bone) {
+        return k.value == null ? null : k.value.bones().get(bone);
+    }
+
+    private void editBone(TrackKey<Pose> k, String bone, String what, java.util.function.UnaryOperator<Pose.Bone> change) {
+        editPose(k, what, p -> {
+            Pose.Bone b = p.bones().getOrDefault(bone, Pose.Bone.of(0, 0, 0));
+            return p.withBone(bone, change.apply(b));
+        });
+    }
+
+    /** The Parts section: choose a part, then its turn (X Y Z), replace or add, and how much. */
+    private int buildPartRows(com.wendify.rewatch.timeline.Actor a, TrackKey<Pose> k, @Nullable Entity e, int x, int y, int w) {
+        java.util.List<String> parts = partsOf(e);
+        if (!section("pose_parts", "rewatch.actor.section.parts", x, y, w)) {
+            return y + SECTION_CLOSED;
+        }
+        y += SECTION_OPEN;
+        if (parts.isEmpty()) {
+            faintLabels.add(new Label(x, y, Component.translatable(e == null ? "rewatch.actor.not_here" : "rewatch.actor.no_parts")));
+            return y + 14;
+        }
+        if (poseBone == null || !parts.contains(poseBone)) {
+            poseBone = parts.contains("head") ? "head" : parts.getFirst();
+        }
+        String bone = poseBone;
+        int idx = parts.indexOf(bone);
+        int arrow = 16;
+        add(new StudioButton(x, y, arrow, ROW, Component.literal("<"), null, StudioButton.Style.NORMAL, b -> {
+            poseBone = parts.get((idx - 1 + parts.size()) % parts.size());
+            rebuild();
+        }), "rewatch.actor.part_prev.tip", null);
+        Pose.Bone cur = boneOf(k, bone);
+        Component name = partName(bone).copy().append(Component.literal(cur != null ? " \u2022" : "").withColor(Theme.ACTOR));
+        add(new StudioButton(x + arrow + 2, y, w - 2 * arrow - 4, ROW, name, null, StudioButton.Style.NORMAL, b -> {
+            ContextMenu menu = new ContextMenu(b.getX(), b.getY() + ROW);
+            for (String p : parts) {
+                menu.addLiteral(partName(p), boneOf(k, p) != null, () -> poseBone = p);
+            }
+            menu.fitTo(width, height);
+            contextMenu = menu;
+        }).dropdown(), "rewatch.actor.part.tip", null);
+        add(new StudioButton(x + w - arrow, y, arrow, ROW, Component.literal(">"), null, StudioButton.Style.NORMAL, b -> {
+            poseBone = parts.get((idx + 1) % parts.size());
+            rebuild();
+        }), "rewatch.actor.part_next.tip", null);
+        y += ROW + 4;
+        int third = (w - 4) / 3, half = (w - 2) / 2;
+        String[] axes = {"X", "Y", "Z"};
+        for (int i = 0; i < 3; i++) {
+            faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.literal(axes[i])));
+        }
+        y += 10;
+        for (int i = 0; i < 3; i++) {
+            int axis = i;
+            fields.add(new NumberField(x + i * (third + 2), y, third, "", 0, () -> {
+                Pose.Bone b = boneOf(k, bone);
+                return b == null ? 0 : axis == 0 ? b.x() : axis == 1 ? b.y() : b.z();
+            }, v -> editBone(k, bone, "Turn " + bone, b -> new Pose.Bone(axis == 0 ? v : b.x(), axis == 1 ? v : b.y(),
+                    axis == 2 ? v : b.z(), b.mode(), b.weight())), 1));
+        }
+        y += 17;
+        boolean additive = cur != null && cur.mode() == Pose.Mode.ADDITIVE;
+        small("rewatch.actor.mode.override", x, y, half, b -> {
+            editBone(k, bone, "Replace " + bone, bb -> new Pose.Bone(bb.x(), bb.y(), bb.z(), Pose.Mode.OVERRIDE, bb.weight()));
+            rebuild();
+        }, "rewatch.actor.mode.override.tip").selected(cur != null && !additive);
+        small("rewatch.actor.mode.additive", x + half + 2, y, half, b -> {
+            editBone(k, bone, "Add to " + bone, bb -> new Pose.Bone(bb.x(), bb.y(), bb.z(), Pose.Mode.ADDITIVE, bb.weight()));
+            rebuild();
+        }, "rewatch.actor.mode.additive.tip").selected(additive);
+        y += ROW + 2;
+        fields.add(new NumberField(x, y, half, "rewatch.actor.weight", labelWidth("rewatch.actor.weight"), () -> {
+            Pose.Bone b = boneOf(k, bone);
+            return b == null ? 1 : b.weight();
+        }, v -> editBone(k, bone, "Weight " + bone, b -> new Pose.Bone(b.x(), b.y(), b.z(), b.mode(), Math.max(0, Math.min(1, v)))), 2));
+        small("rewatch.actor.part_reset", x + half + 2, y, half, b -> {
+            if (boneOf(k, bone) != null) {
+                editPose(k, "Reset " + bone, p -> p.withBone(bone, null));
+            }
+            rebuild();
+        }, "rewatch.actor.part_reset.tip");
+        y += 15;
+        faintLabels.add(new Label(x, y + 1, Component.translatable("rewatch.actor.part_drag")));
+        return y + 13;
+    }
+
+    /** The pose key being edited, when a part can be dragged in the world. */
+    @Nullable
+    @SuppressWarnings("unchecked")
+    private TrackKey<Pose> boneDragKey() {
+        com.wendify.rewatch.timeline.Actor a = editor.selectedActor();
+        TrackKey<?> k = editor.selectedActorKey();
+        if (a == null || k == null || poseBone == null || a.pose().key(k.id) == null || k.value == null) {
+            return null;
+        }
+        return (TrackKey<Pose>) k;
     }
 
     /** The entity's place right now (as drawn this frame), for a pin. */
@@ -2059,6 +2187,11 @@ public final class EditorScreen extends Screen {
             showHelp = false;
             return true;
         }
+        if (button == 0 && Screen.hasAltDown() && inWorld(mx, my) && boneDragKey() != null) {
+            draggingBone = true;
+            editor.beginEdit("Turn " + poseBone);
+            return true;
+        }
         if (picker != null) {
             if (picker.click(mx, my)) {
                 return true;
@@ -2139,6 +2272,21 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (draggingBone) {
+            TrackKey<Pose> k = boneDragKey();
+            if (k != null) {
+                String bone = poseBone;
+                Pose.Bone b = k.value.bones().getOrDefault(bone, Pose.Bone.of(0, 0, 0));
+                double step = 0.6;
+                // Up/down turns about X, left/right about Y (with Shift: about Z).
+                Pose.Bone after = Screen.hasShiftDown()
+                        ? new Pose.Bone(b.x(), b.y(), b.z() + dx * step, b.mode(), b.weight())
+                        : new Pose.Bone(b.x() - dy * step, b.y() + dx * step, b.z(), b.mode(), b.weight());
+                k.value = k.value.withBone(bone, after);
+                editor.changed();
+            }
+            return true;
+        }
         if (draggingHandle >= 0) {
             Keyframe k = editor.selected();
             if (k != null) {
@@ -2161,6 +2309,11 @@ public final class EditorScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         draggingHandle = -1;
+        if (draggingBone) {
+            draggingBone = false;
+            rebuild();
+            return true;
+        }
         if (TIMELINE.mouseReleased()) {
             return true;
         }
@@ -2571,6 +2724,7 @@ public final class EditorScreen extends Screen {
                 case "rewatch.menu.shake_here", "rewatch.track.shake" -> item.icon("shake", Theme.SHAKE).shortcut(key.startsWith("rewatch.menu") ? "H" : null);
                 case "rewatch.menu.grade_here", "rewatch.track.grade" -> item.icon("grade", Theme.GRADE).shortcut(key.startsWith("rewatch.menu") ? "G" : null);
                 case "rewatch.menu.speed_here" -> item.icon("speed", Theme.SPEED);
+                case "rewatch.track.animate", "rewatch.actor.add_pose" -> item.icon("target", Theme.ACTOR);
                 case "rewatch.menu.marker_here" -> item.icon("marker", Theme.MARKER);
                 case "rewatch.menu.seek_here" -> item.icon("play");
                 case "rewatch.menu.set_in" -> item.shortcut("I");

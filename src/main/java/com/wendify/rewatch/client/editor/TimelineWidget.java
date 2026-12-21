@@ -139,27 +139,43 @@ public final class TimelineWidget {
         return out;
     }
 
+    /** The most height actor rows may take (they scroll past it), so many actors leave the world in view. */
+    private static int actorCap() {
+        int screen = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        // Whole rows, about a quarter of the screen.
+        return Math.max(Lane.ACTOR.height * 2, (screen * 24 / 100 + Lane.ACTOR.height - 1) / Lane.ACTOR.height * Lane.ACTOR.height);
+    }
+
+    private static int actorTotal(List<ActorRow> rows) {
+        int h = 0;
+        for (ActorRow r : rows) {
+            h += r.lane().height;
+        }
+        return h;
+    }
+
     /** The full height for the lanes this editor shows. */
     public static int heightFor(EditorState editor) {
         int h = RULER_H + OVERVIEW_H + 3;
         for (Lane l : lanesFor(editor)) {
             h += l.height;
         }
-        for (ActorRow r : actorRowsFor(editor)) {
-            h += r.lane().height;
-        }
-        return h;
+        return h + Math.min(actorCap(), actorTotal(actorRowsFor(editor)));
     }
+
+    private int actorVisible() {
+        return Math.min(actorCap(), actorTotal(actorRows));
+    }
+
+    /** How far the actor rows are scrolled (pixels). */
+    private int actorScroll;
 
     private int height() {
         int h = RULER_H + OVERVIEW_H + 3;
         for (Lane l : lanes) {
             h += l.height;
         }
-        for (ActorRow r : actorRows) {
-            h += r.lane().height;
-        }
-        return h;
+        return h + actorVisible();
     }
 
     private int fixedBottom() {
@@ -171,7 +187,7 @@ public final class TimelineWidget {
     }
 
     private int actorRowTop(int index) {
-        int ly = fixedBottom();
+        int ly = fixedBottom() - actorScroll;
         for (int i = 0; i < index; i++) {
             ly += actorRows.get(i).lane().height;
         }
@@ -180,7 +196,10 @@ public final class TimelineWidget {
 
     /** The index of the actor row at a height, or -1. */
     private int actorRowAt(double my) {
-        int ly = fixedBottom();
+        if (my < fixedBottom() || my >= fixedBottom() + actorVisible()) {
+            return -1;
+        }
+        int ly = fixedBottom() - actorScroll;
         for (int i = 0; i < actorRows.size(); i++) {
             int h = actorRows.get(i).lane().height;
             if (my >= ly && my < ly + h) {
@@ -203,11 +222,7 @@ public final class TimelineWidget {
     }
 
     private int lanesBottom() {
-        int ly = fixedBottom();
-        for (ActorRow r : actorRows) {
-            ly += r.lane().height;
-        }
-        return ly;
+        return fixedBottom() + actorVisible();
     }
 
     @Nullable
@@ -287,6 +302,7 @@ public final class TimelineWidget {
         Timeline t = editor.timeline();
         lanes = lanesFor(editor);
         actorRows = actorRowsFor(editor);
+        actorScroll = Math.max(0, Math.min(actorScroll, actorTotal(actorRows) - actorVisible()));
         long duration = session.durationMs();
         ensureView(duration);
         if (interactive) {
@@ -321,6 +337,7 @@ public final class TimelineWidget {
             ly += lane.height;
             alt = !alt;
         }
+        g.enableScissor(x, fixedBottom(), x + width, lanesBottom());
         for (int i = 0; i < actorRows.size(); i++) {
             ActorRow row = actorRows.get(i);
             int top = actorRowTop(i), h = row.lane().height;
@@ -341,6 +358,14 @@ public final class TimelineWidget {
                 g.drawString(font, Component.translatable(row.lane().label), x + 29, top + (h - 8) / 2, Theme.TEXT_FAINT, false);
             }
             alt = !alt;
+        }
+        g.disableScissor();
+        if (actorTotal(actorRows) > actorVisible()) {
+            // A scroll bar at the label column's edge.
+            int total = actorTotal(actorRows), vis = actorVisible(), top0 = fixedBottom();
+            int barH = Math.max(6, vis * vis / total), barY = top0 + (vis - barH) * actorScroll / (total - vis);
+            g.fill(left - 3, top0, left - 1, top0 + vis, 0x30FFFFFF);
+            g.fill(left - 3, barY, left - 1, barY + barH, 0xA0FFFFFF);
         }
         if (canAddLane(editor)) {
             boolean hot = interactive && overAddLane(mouseX, mouseY);
@@ -363,9 +388,11 @@ public final class TimelineWidget {
                 }
             }
         }
+        g.enableScissor(x, fixedBottom(), x + width, lanesBottom());
         for (int i = 0; i < actorRows.size(); i++) {
             drawActorRow(g, editor, actorRows.get(i), actorRowTop(i));
         }
+        g.disableScissor();
         if (interactive && hover != null && mouseX >= left && mouseX <= left + tw && mouseY >= y && mouseY < bottom) {
             int hx = xAt(hover.timeMs());
             g.fill(hx, y, hx + 1, bottom, 0x40FFFFFF);
@@ -1133,6 +1160,11 @@ public final class TimelineWidget {
     public boolean mouseScrolled(EditorState editor, double mx, double my, double amount) {
         if (!isOver(mx, my)) {
             return false;
+        }
+        // Over the actor rows' names: scroll the rows (when they overflow).
+        if (mx < trackLeft() && my >= fixedBottom() && my < lanesBottom() && actorTotal(actorRows) > actorVisible()) {
+            actorScroll = Math.max(0, Math.min(actorTotal(actorRows) - actorVisible(), actorScroll - (int) Math.round(amount * 12)));
+            return true;
         }
         long duration = editor.session().durationMs();
         ensureView(duration);
