@@ -13,14 +13,55 @@ import org.jetbrains.annotations.Nullable;
  * @param gear        items per equipment slot ("mainhand", "offhand", "head", "chest", "legs", "feet"): item ids
  * @param showName    draw the name tag
  * @param baby        a baby mob (where the type has one)
- * @param walkFromPath legs move from the speed along the Move lane
+ * @param gait        how the legs move along the Move lane: a walk or run cycle timed to the ground speed, or none
+ *                    (slides)
  */
 public record PuppetSpec(String type, String dimension, @Nullable Skin skin, @Nullable String appearance,
-                         Map<String, String> gear, boolean showName, boolean baby, boolean walkFromPath) {
+                         Map<String, String> gear, boolean showName, boolean baby, Gait gait) {
     public static final String PLAYER = "minecraft:player";
+
+    /** How a puppet moves its legs while it travels along its Move lane. */
+    public enum Gait {
+        /** Walk when slow, run when fast (blending around 4.3 blocks/s). */
+        AUTO,
+        /** Always a walk, faster steps as it goes faster. */
+        WALK,
+        /** Always a run (lean and arm swing), however slow. */
+        RUN,
+        /** No leg cycle: it slides. */
+        NONE;
+
+        public String id() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** The gait for a saved id; unknown or missing ids are AUTO. */
+        public static Gait byId(@Nullable String id) {
+            for (Gait g : values()) {
+                if (g.id().equals(id)) {
+                    return g;
+                }
+            }
+            return AUTO;
+        }
+    }
 
     public PuppetSpec {
         gear = Map.copyOf(gear);
+        if (gait == null) {
+            gait = Gait.AUTO;
+        }
+    }
+
+    /** The old form: walking on is AUTO, off is NONE. */
+    public PuppetSpec(String type, String dimension, @Nullable Skin skin, @Nullable String appearance,
+                      Map<String, String> gear, boolean showName, boolean baby, boolean walkFromPath) {
+        this(type, dimension, skin, appearance, gear, showName, baby, walkFromPath ? Gait.AUTO : Gait.NONE);
+    }
+
+    /** Whether the legs move at all along the path (any gait but NONE). */
+    public boolean walkFromPath() {
+        return gait != Gait.NONE;
     }
 
     public boolean isPlayer() {
@@ -28,23 +69,28 @@ public record PuppetSpec(String type, String dimension, @Nullable Skin skin, @Nu
     }
 
     public PuppetSpec withSkin(@Nullable Skin s) {
-        return new PuppetSpec(type, dimension, s, appearance, gear, showName, baby, walkFromPath);
+        return new PuppetSpec(type, dimension, s, appearance, gear, showName, baby, gait);
     }
 
     public PuppetSpec withGear(Map<String, String> g) {
-        return new PuppetSpec(type, dimension, skin, appearance, g, showName, baby, walkFromPath);
+        return new PuppetSpec(type, dimension, skin, appearance, g, showName, baby, gait);
     }
 
     public PuppetSpec withShowName(boolean on) {
-        return new PuppetSpec(type, dimension, skin, appearance, gear, on, baby, walkFromPath);
+        return new PuppetSpec(type, dimension, skin, appearance, gear, on, baby, gait);
     }
 
     public PuppetSpec withBaby(boolean on) {
-        return new PuppetSpec(type, dimension, skin, appearance, gear, showName, on, walkFromPath);
+        return new PuppetSpec(type, dimension, skin, appearance, gear, showName, on, gait);
     }
 
+    /** Walking on keeps the gait (AUTO if it was NONE); off is NONE. */
     public PuppetSpec withWalkFromPath(boolean on) {
-        return new PuppetSpec(type, dimension, skin, appearance, gear, showName, baby, on);
+        return withGait(on ? (gait == Gait.NONE ? Gait.AUTO : gait) : Gait.NONE);
+    }
+
+    public PuppetSpec withGait(Gait g) {
+        return new PuppetSpec(type, dimension, skin, appearance, gear, showName, baby, g == null ? Gait.AUTO : g);
     }
 
     /**

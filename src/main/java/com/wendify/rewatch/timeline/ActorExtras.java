@@ -152,8 +152,11 @@ final class ActorExtras {
         if (p.baby()) {
             o.addProperty("baby", true);
         }
+        // walkFromPath stays for older readers (false: slides); gait says which cycle.
         if (!p.walkFromPath()) {
             o.addProperty("walkFromPath", false);
+        } else if (p.gait() != PuppetSpec.Gait.AUTO) {
+            o.addProperty("gait", p.gait().id());
         }
         return o;
     }
@@ -173,7 +176,15 @@ final class ActorExtras {
         }
         return new PuppetSpec(ActorJson.str(o, "type", PuppetSpec.PLAYER), ActorJson.str(o, "dimension", "minecraft:overworld"),
                 skin, opt(o, "appearance"), gear, o.has("showName") && o.get("showName").getAsBoolean(),
-                o.has("baby") && o.get("baby").getAsBoolean(), !o.has("walkFromPath") || o.get("walkFromPath").getAsBoolean());
+                o.has("baby") && o.get("baby").getAsBoolean(), readGait(o));
+    }
+
+    /** The gait: walkFromPath false is NONE (old files and new); else the saved gait, AUTO when there is none. */
+    static PuppetSpec.Gait readGait(JsonObject o) {
+        if (o.has("walkFromPath") && !o.get("walkFromPath").getAsBoolean()) {
+            return PuppetSpec.Gait.NONE;
+        }
+        return PuppetSpec.Gait.byId(opt(o, "gait"));
     }
 
     private static void put(JsonObject o, String key, String value) {
