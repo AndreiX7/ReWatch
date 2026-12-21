@@ -482,6 +482,7 @@ public final class ClientEvents {
     public static void onFrameStart(RenderFrameEvent.Pre event) {
         ReplaySession session = ReplaySession.current();
         if (session == null || !session.isLoaded()) {
+            com.wendify.rewatch.actor.ActorDirector.clear();
             return;
         }
         if (ExportJob.isRunning()) {
@@ -495,6 +496,8 @@ public final class ClientEvents {
         // The point in the tick the world's entities are drawn at: while paused (the world frozen) the game draws them at
         // the end of the tick, so the camera must be there too, or a camera on an arrow trails up to a tick behind it.
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        // Actors at the moment the world's entities are drawn (see above).
+        com.wendify.rewatch.actor.ActorDirector.applyFrame(editor.timeline(), session.timeMs() - 50 + partial * 50);
         if (editor.isPreviewing()) {
             double renderTime = session.timeMs() - 50 + partial * 50;
             CameraPose pose = editor.poseAt(renderTime, partial);

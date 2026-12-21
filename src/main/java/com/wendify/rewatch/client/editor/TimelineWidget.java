@@ -3,7 +3,9 @@ package com.wendify.rewatch.client.editor;
 import com.wendify.rewatch.client.ui.Icons;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.timeline.Actor;
 import com.wendify.rewatch.timeline.Easing;
+import com.wendify.rewatch.timeline.Pose;
 import com.wendify.rewatch.timeline.Focus;
 import com.wendify.rewatch.timeline.Keyframe;
 import com.wendify.rewatch.timeline.Lens;
@@ -41,7 +43,11 @@ public final class TimelineWidget {
         SHAKE(20, "shake", "rewatch.track.shake", Theme.SHAKE),
         GRADE(18, "grade", "rewatch.track.grade", Theme.GRADE),
         SPEED(22, "speed", "rewatch.track.speed", Theme.SPEED),
-        MARKERS(12, "marker", "rewatch.track.markers", Theme.MARKER);
+        MARKERS(12, "marker", "rewatch.track.markers", Theme.MARKER),
+        /** An actor's Animation lane (pose keys); the label is the actor's name. */
+        ACTOR(18, "target", "rewatch.track.actor", Theme.ACTOR),
+        /** A recorded actor's hide/show keys. */
+        HIDE(12, "eye_off", "rewatch.track.hide", Theme.TEXT_DIM);
 
         final int height;
         final String icon;
@@ -60,8 +66,20 @@ public final class TimelineWidget {
     private double viewStart;
     private double viewEnd = -1;
     private List<Lane> lanes = List.of(Lane.CAMERA, Lane.SPEED, Lane.MARKERS);
+    /** One actor's row under the fixed lanes. */
+    public record ActorRow(Lane lane, Actor actor) {
+    }
 
-    private enum Drag { NONE, PLAYHEAD, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
+    private List<ActorRow> actorRows = List.of();
+
+    /** An actor's row and key under the mouse. */
+    public record ActorHover(Actor actor, Lane lane, @Nullable TrackKey<?> key, double timeMs) {
+    }
+
+    @Nullable
+    private ActorHover actorHover;
+
+    private enum Drag { NONE, PLAYHEAD, ACTOR_KEY, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
 
     private Drag drag = Drag.NONE;
     private int dragId;
@@ -105,11 +123,30 @@ public final class TimelineWidget {
         return out;
     }
 
+    /** Each actor's rows: its Animation lane, then (for recorded entities) its hide lane. */
+    public static List<ActorRow> actorRowsFor(EditorState editor) {
+        List<ActorRow> out = new ArrayList<>();
+        for (Actor a : editor.timeline().actors()) {
+            out.add(new ActorRow(Lane.ACTOR, a));
+            for (Lane extra : ActorLanes.extraLanes(a)) {
+                out.add(new ActorRow(extra, a));
+            }
+            // The hide lane only while it matters: the actor is selected, or it has hide keys.
+            if (a.kind == Actor.Kind.RECORDED && (editor.selectedActor() == a || !a.hidden().isEmpty())) {
+                out.add(new ActorRow(Lane.HIDE, a));
+            }
+        }
+        return out;
+    }
+
     /** The full height for the lanes this editor shows. */
     public static int heightFor(EditorState editor) {
         int h = RULER_H + OVERVIEW_H + 3;
         for (Lane l : lanesFor(editor)) {
             h += l.height;
+        }
+        for (ActorRow r : actorRowsFor(editor)) {
+            h += r.lane().height;
         }
         return h;
     }
@@ -119,7 +156,39 @@ public final class TimelineWidget {
         for (Lane l : lanes) {
             h += l.height;
         }
+        for (ActorRow r : actorRows) {
+            h += r.lane().height;
+        }
         return h;
+    }
+
+    private int fixedBottom() {
+        int ly = y + RULER_H;
+        for (Lane l : lanes) {
+            ly += l.height;
+        }
+        return ly;
+    }
+
+    private int actorRowTop(int index) {
+        int ly = fixedBottom();
+        for (int i = 0; i < index; i++) {
+            ly += actorRows.get(i).lane().height;
+        }
+        return ly;
+    }
+
+    /** The index of the actor row at a height, or -1. */
+    private int actorRowAt(double my) {
+        int ly = fixedBottom();
+        for (int i = 0; i < actorRows.size(); i++) {
+            int h = actorRows.get(i).lane().height;
+            if (my >= ly && my < ly + h) {
+                return i;
+            }
+            ly += h;
+        }
+        return -1;
     }
 
     private int laneTop(Lane lane) {
@@ -134,9 +203,9 @@ public final class TimelineWidget {
     }
 
     private int lanesBottom() {
-        int ly = y + RULER_H;
-        for (Lane l : lanes) {
-            ly += l.height;
+        int ly = fixedBottom();
+        for (ActorRow r : actorRows) {
+            ly += r.lane().height;
         }
         return ly;
     }
@@ -217,6 +286,7 @@ public final class TimelineWidget {
         ReplaySession session = editor.session();
         Timeline t = editor.timeline();
         lanes = lanesFor(editor);
+        actorRows = actorRowsFor(editor);
         long duration = session.durationMs();
         ensureView(duration);
         if (interactive) {
@@ -226,6 +296,7 @@ public final class TimelineWidget {
         int left = trackLeft(), tw = trackWidth();
         int bottom = lanesBottom();
         hover = interactive ? hitTest(t, mouseX, mouseY) : null;
+        actorHover = interactive ? actorHitTest(mouseX, mouseY) : null;
 
         Theme.panel(g, x, y - 2, width, height() + 4);
         // Lane labels and backgrounds.
@@ -250,6 +321,27 @@ public final class TimelineWidget {
             ly += lane.height;
             alt = !alt;
         }
+        for (int i = 0; i < actorRows.size(); i++) {
+            ActorRow row = actorRows.get(i);
+            int top = actorRowTop(i), h = row.lane().height;
+            boolean selected = editor.selectedActor() == row.actor();
+            g.fill(left, top, left + tw, top + h, alt ? Theme.TRACK_ALT : Theme.TRACK);
+            if (selected) {
+                g.fill(x + 1, top, left - 2, top + h, 0x22FFFFFF);
+            }
+            if (row.lane() == Lane.ACTOR) {
+                g.fill(x + 1, top, left + tw, top + 1, 0xFF2C333D);
+                boolean eyeHot = interactive && overEye(i, mouseX, mouseY);
+                Icons.draw(g, row.actor().visible ? "eye" : "eye_off", x + 3, top + (h - 12) / 2, 12,
+                        eyeHot ? Theme.TEXT : Theme.withAlpha(row.actor().visible ? Theme.ACTOR : Theme.TEXT_FAINT, 0xD0));
+                String name = font.plainSubstrByWidth(row.actor().name, LABEL_W - 20);
+                g.drawString(font, name, x + 17, top + (h - 8) / 2, selected ? Theme.TEXT : Theme.TEXT_DIM, false);
+            } else {
+                Icons.draw(g, row.lane().icon, x + 17, top + (h - 10) / 2, 10, Theme.withAlpha(row.lane().color, 0xA0));
+                g.drawString(font, Component.translatable(row.lane().label), x + 29, top + (h - 8) / 2, Theme.TEXT_FAINT, false);
+            }
+            alt = !alt;
+        }
         if (canAddLane(editor)) {
             boolean hot = interactive && overAddLane(mouseX, mouseY);
             g.drawString(font, Component.translatable("rewatch.track.add_lane"), x + 5, y + 3, hot ? Theme.TEXT : Theme.TEXT_FAINT, false);
@@ -267,7 +359,12 @@ public final class TimelineWidget {
                 case GRADE -> drawGradeLane(g, editor, t, top, lane.height);
                 case SPEED -> drawSpeedLane(g, editor, t, top, lane.height);
                 case MARKERS -> drawMarkers(g, t, top, lane.height);
+                default -> {
+                }
             }
+        }
+        for (int i = 0; i < actorRows.size(); i++) {
+            drawActorRow(g, editor, actorRows.get(i), actorRowTop(i));
         }
         if (interactive && hover != null && mouseX >= left && mouseX <= left + tw && mouseY >= y && mouseY < bottom) {
             int hx = xAt(hover.timeMs());
@@ -548,6 +645,112 @@ public final class TimelineWidget {
         return Math.round(s * 100) / 100.0;
     }
 
+    private void drawActorRow(GuiGraphics g, EditorState editor, ActorRow row, int top) {
+        Actor a = row.actor();
+        int h = row.lane().height, mid = top + h / 2;
+        TrackKey<?> selected = editor.selectedActorKey();
+        int left = trackLeft(), right = left + trackWidth();
+        if (row.lane() == Lane.ACTOR) {
+            List<TrackKey<Pose>> keys = a.pose().keys();
+            for (int i = 0; i < keys.size(); i++) {
+                TrackKey<Pose> k = keys.get(i);
+                int kx = xAt(k.timeMs);
+                int nx = i + 1 < keys.size() ? xAt(keys.get(i + 1).timeMs) : (k.value != null ? right : kx);
+                if (k.value != null) {
+                    // Posed from here: a band (dotted while held still).
+                    if (k.easing == Easing.HOLD || i + 1 == keys.size()) {
+                        for (int dx = kx; dx < nx; dx += 4) {
+                            g.fill(dx, mid, Math.min(nx, dx + 2), mid + 1, Theme.withAlpha(Theme.ACTOR, 0xA0));
+                        }
+                    } else {
+                        g.fill(kx, mid - 1, nx, mid + 1, Theme.withAlpha(Theme.ACTOR, 0x90));
+                    }
+                    if (k.value.pin() != null) {
+                        g.fill(kx, top + 2, nx, top + 3, Theme.MARKER);
+                    }
+                } else if (i + 1 < keys.size() && keys.get(i + 1).value != null && k.easing != Easing.HOLD) {
+                    g.fill(kx, mid, nx, mid + 1, Theme.withAlpha(Theme.ACTOR, 0x50));
+                }
+            }
+            for (TrackKey<Pose> k : keys) {
+                boolean hovered = actorHover != null && actorHover.key() == k;
+                key(g, xAt(k.timeMs), mid, k.easing, selected == k, hovered, k.value == null ? Theme.TEXT_FAINT : Theme.ACTOR);
+            }
+        } else if (row.lane() == Lane.HIDE) {
+            List<TrackKey<Boolean>> keys = a.hidden().keys();
+            for (int i = 0; i < keys.size(); i++) {
+                TrackKey<Boolean> k = keys.get(i);
+                if (Boolean.TRUE.equals(k.value)) {
+                    int kx = xAt(k.timeMs), nx = i + 1 < keys.size() ? xAt(keys.get(i + 1).timeMs) : right;
+                    g.fill(kx, top + 2, nx, top + h - 2, 0x50000000);
+                    for (int dx = kx; dx < nx; dx += 6) {
+                        g.fill(dx, top + h - 3, Math.min(nx, dx + 3), top + h - 2, Theme.TEXT_FAINT);
+                    }
+                }
+            }
+            for (TrackKey<Boolean> k : keys) {
+                boolean hovered = actorHover != null && actorHover.key() == k;
+                Theme.square(g, xAt(k.timeMs), mid, selected == k ? 4 : 3, selected == k ? Theme.KEYFRAME_SELECTED
+                        : hovered ? Theme.TEXT : Boolean.TRUE.equals(k.value) ? Theme.TEXT_DIM : Theme.ACTOR);
+            }
+        } else {
+            ActorLanes.draw(this, g, editor, row, top, actorHover);
+        }
+    }
+
+    // Shared with ActorLanes.
+    void drawKey(GuiGraphics g, int cx, int cy, Easing easing, boolean selected, boolean hovered, int color) {
+        key(g, cx, cy, easing, selected, hovered, color);
+    }
+
+    int left() {
+        return trackLeft();
+    }
+
+    int right() {
+        return trackLeft() + trackWidth();
+    }
+
+    @Nullable
+    private ActorHover actorHitTest(double mx, double my) {
+        if (mx < trackLeft() - 4 || mx > trackLeft() + trackWidth() + 4) {
+            return null;
+        }
+        int i = actorRowAt(my);
+        if (i < 0) {
+            return null;
+        }
+        ActorRow row = actorRows.get(i);
+        List<? extends TrackKey<?>> keys = row.lane() == Lane.ACTOR ? row.actor().pose().keys()
+                : row.lane() == Lane.HIDE ? row.actor().hidden().keys() : ActorLanes.keys(row);
+        for (TrackKey<?> k : keys) {
+            if (Math.abs(xAt(k.timeMs) - mx) <= 5) {
+                return new ActorHover(row.actor(), row.lane(), k, k.timeMs);
+            }
+        }
+        return new ActorHover(row.actor(), row.lane(), null, msAt(mx));
+    }
+
+    @Nullable
+    public ActorHover actorHover() {
+        return actorHover;
+    }
+
+    private boolean overEye(int rowIndex, double mx, double my) {
+        int top = actorRowTop(rowIndex);
+        return mx >= x + 2 && mx < x + 16 && my >= top && my < top + actorRows.get(rowIndex).lane().height;
+    }
+
+    /** The actor row under the mouse in the label column (to select or toggle it), or null. */
+    @Nullable
+    public ActorRow actorLabelAt(double mx, double my) {
+        if (mx < x || mx >= trackLeft() - 2) {
+            return null;
+        }
+        int i = actorRowAt(my);
+        return i < 0 ? null : actorRows.get(i);
+    }
+
     private void drawMarkers(GuiGraphics g, Timeline t, int top, int h) {
         for (Marker m : t.markers()) {
             int mx = xAt(m.timeMs());
@@ -643,7 +846,8 @@ public final class TimelineWidget {
     }
 
     private static boolean canAddLane(EditorState editor) {
-        return !editor.lensLane() || !editor.shakeLane() || !editor.gradeLane();
+        // "Animate an entity..." is always on the menu.
+        return true;
     }
 
     /** Whether the mouse is on "+ lane" (top left), which adds the lens or shake lane. */
@@ -674,6 +878,18 @@ public final class TimelineWidget {
                     return true;
                 }
             }
+        }
+        int actorIndex = actorRowAt(my);
+        if (button == 0 && actorIndex >= 0 && mx < trackLeft() - 2) {
+            ActorRow row = actorRows.get(actorIndex);
+            if (row.lane() == Lane.ACTOR && overEye(actorIndex, mx, my)) {
+                editor.beginEdit(row.actor().visible ? "Hide edits" : "Show edits");
+                row.actor().visible = !row.actor().visible;
+                editor.changed();
+            } else {
+                editor.selectActor(row.actor().id, -1);
+            }
+            return true;
         }
         if (mx < trackLeft() - 4) {
             return button == 0;
@@ -713,6 +929,22 @@ public final class TimelineWidget {
         }
         dragEditStarted = false;
         dragOffsetMs = msAt(mx) - h.timeMs();
+        ActorHover ah = actorHitTest(mx, my);
+        if (ah != null) {
+            if (ah.key() != null) {
+                editor.selectActor(ah.actor().id, ah.key().id);
+                drag = Drag.ACTOR_KEY;
+                dragId = ah.key().id;
+                dragOffsetMs = msAt(mx) - ah.key().timeMs;
+                return true;
+            }
+            if (Screen.hasControlDown()) {
+                long at = Math.round(snap(msAt(mx)));
+                session.seek(at);
+                addActorKeyHere(editor, ah.actor(), ah.lane());
+                return true;
+            }
+        }
         if (h.keyframe() != null) {
             editor.select(h.keyframe().id);
             drag = Drag.KEYFRAME;
@@ -774,6 +1006,14 @@ public final class TimelineWidget {
         return true;
     }
 
+    static void addActorKeyHere(EditorState editor, Actor a, Lane lane) {
+        switch (lane) {
+            case ACTOR -> editor.addPoseKeyHere(a);
+            case HIDE -> editor.addHideKeyHere(a);
+            default -> ActorLanes.addKeyHere(editor, a, lane);
+        }
+    }
+
     private static void addKeyHere(EditorState editor, Lane lane) {
         switch (lane) {
             case LENS -> editor.addLensKeyHere();
@@ -810,6 +1050,18 @@ public final class TimelineWidget {
                     if (target != k.timeMs) {
                         startEdit(editor, "Move keyframe");
                         t.retime(k, target);
+                        editor.changed();
+                    }
+                }
+            }
+            case ACTOR_KEY -> {
+                Actor a = editor.selectedActor();
+                TrackKey<?> k = editor.selectedActorKey();
+                if (a != null && k != null && k.id == dragId) {
+                    long target = target(session, mx);
+                    if (target != k.timeMs) {
+                        startEdit(editor, "Move actor key");
+                        ActorLanes.retime(a, k, target);
                         editor.changed();
                     }
                 }

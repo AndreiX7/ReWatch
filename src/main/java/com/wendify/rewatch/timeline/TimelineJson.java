@@ -16,6 +16,8 @@ import java.util.UUID;
  */
 public final class TimelineJson {
     public static final int FORMAT = 1;
+    /** Written when a timeline has actors (0.2); 0.1 files stay format 1. */
+    public static final int FORMAT_ACTORS = 2;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private TimelineJson() {
@@ -30,7 +32,8 @@ public final class TimelineJson {
 
     public static String write(Project project) {
         JsonObject root = new JsonObject();
-        root.addProperty("format", FORMAT);
+        boolean actors = project.timelines().stream().anyMatch(t -> !t.actors().isEmpty());
+        root.addProperty("format", actors ? FORMAT_ACTORS : FORMAT);
         root.addProperty("active", project.active());
         JsonArray list = new JsonArray();
         for (Timeline t : project.timelines()) {
@@ -188,6 +191,9 @@ public final class TimelineJson {
             markers.add(j);
         }
         o.add("markers", markers);
+        if (!t.actors().isEmpty()) {
+            o.add("actors", ActorJson.write(t));
+        }
         return o;
     }
 
@@ -305,6 +311,9 @@ public final class TimelineJson {
                 t.grade().add(k);
             }
         }
+        if (o.has("actors")) {
+            ActorJson.read(o.getAsJsonArray("actors"), t);
+        }
         boolean anyFocus = oldEffects.stream().anyMatch(x -> x[1] != null);
         boolean anyShake = oldEffects.stream().anyMatch(x -> x[2] != null);
         for (Object[] old : oldEffects) {
@@ -324,7 +333,7 @@ public final class TimelineJson {
         return t;
     }
 
-    private static JsonObject trackKey(TrackKey<?> k) {
+    static JsonObject trackKey(TrackKey<?> k) {
         JsonObject j = new JsonObject();
         j.addProperty("id", k.id);
         j.addProperty("t", k.timeMs);
@@ -339,7 +348,7 @@ public final class TimelineJson {
         return j;
     }
 
-    private static void readTrackKey(JsonObject j, TrackKey<?> k) {
+    static void readTrackKey(JsonObject j, TrackKey<?> k) {
         k.easing = Easing.byId(j.has("easing") ? j.get("easing").getAsString() : "smooth");
         if (j.has("curve")) {
             JsonArray c = j.getAsJsonArray("curve");

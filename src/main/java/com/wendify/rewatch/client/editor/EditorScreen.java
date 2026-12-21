@@ -19,6 +19,7 @@ import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Easing;
 import com.wendify.rewatch.timeline.Keyframe;
+import com.wendify.rewatch.timeline.Pose;
 import com.wendify.rewatch.timeline.SpeedKey;
 import com.wendify.rewatch.timeline.Timeline;
 import com.wendify.rewatch.timeline.TrackKey;
@@ -127,7 +128,8 @@ public final class EditorScreen extends Screen {
 
     private boolean inspectorVisible() {
         return editor.selected() != null || selectedSpeedKey() != null || editor.selectedLensKey() != null
-                || editor.selectedShakeKey() != null || editor.selectedGradeKey() != null || lensPanel;
+                || editor.selectedShakeKey() != null || editor.selectedGradeKey() != null || lensPanel
+                || editor.selectedActor() != null;
     }
 
     /** The free camera's lens settings are shown in the inspector (when nothing is selected). */
@@ -152,8 +154,10 @@ public final class EditorScreen extends Screen {
         TrackKey<Focus> l = editor.selectedLensKey();
         TrackKey<Shake> sh = editor.selectedShakeKey();
         TrackKey<Grade> gr = editor.selectedGradeKey();
+        com.wendify.rewatch.timeline.Actor ac = editor.selectedActor();
+        TrackKey<?> ak = editor.selectedActorKey();
         return (k != null ? "k" + k.id : s != null ? "s" + s.id() : l != null ? "l" + l.id : sh != null ? "h" + sh.id
-                : gr != null ? "g" + gr.id : "-")
+                : gr != null ? "g" + gr.id : ac != null ? "a" + ac.id + "." + (ak == null ? -1 : ak.id) : "-")
                 + (lensPanel ? "+lens" : "");
     }
 
@@ -201,6 +205,8 @@ public final class EditorScreen extends Screen {
             buildShakeKeyInspector(shakeSel);
         } else if (editor.selectedGradeKey() != null) {
             buildGradeKeyInspector(editor.selectedGradeKey());
+        } else if (editor.selectedActor() != null) {
+            buildActorInspector(editor.selectedActor(), editor.selectedActorKey());
         } else if (lensPanel) {
             buildLensInspector();
         }
@@ -769,6 +775,25 @@ public final class EditorScreen extends Screen {
         picker.refresh(aimedEntity(), session.isSeeking());
     }
 
+    /** The picker's id when it chooses an entity to animate rather than one for a keyframe to follow. */
+    static final int ANIMATE_PICK = Integer.MIN_VALUE;
+
+    /** Opens the entity list to choose an entity to animate. */
+    void openAnimatePicker(int y) {
+        session.setPaused(true);
+        picker = new EntityPicker(ANIMATE_PICK, inspectorX() - EntityPicker.W - 4, Math.max(TOP_H + 4, Math.min(y, height - 200)),
+                height, this::animate);
+        picker.refresh(aimedEntity(), session.isSeeking());
+    }
+
+    private void animate(Entity e) {
+        closePicker();
+        String name = e.getName().getString();
+        editor.animate(e.getUUID(), name);
+        flash(Component.translatable("rewatch.actor.animating", name));
+        rebuild();
+    }
+
     private void closePicker() {
         picker = null;
         editor.highlight = null;
@@ -966,6 +991,269 @@ public final class EditorScreen extends Screen {
         y = trackKeyRows(k, editor.timeline().shake(), x, y, w, "shake key");
         y = buildShakeRows(x, y, w, k);
         y += 2;
+    }
+
+    // ------------------------------------------------------------------ actors
+
+    @Nullable
+    private static Entity actorEntity(com.wendify.rewatch.timeline.Actor a) {
+        return mc().level == null ? null : mc().level.getEntities().get(a.entity);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void buildActorInspector(com.wendify.rewatch.timeline.Actor a, @Nullable TrackKey<?> key) {
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int half = (w - 2) / 2;
+        if (key != null && a.pose().key(key.id) != null) {
+            buildPoseKeyInspector(a, (TrackKey<Pose>) key);
+            return;
+        }
+        if (key != null && a.hidden().key(key.id) != null) {
+            TrackKey<Boolean> k = (TrackKey<Boolean>) key;
+            trackTitleBar("rewatch.inspector.title.hide", Theme.TEXT_DIM, k, a.hidden(), "hide key");
+            int y = contentTop();
+            boolean hide = Boolean.TRUE.equals(k.value);
+            small("rewatch.actor.hide_from_here", x, y, half, b -> setHide(k, true), "rewatch.actor.hide.tip").selected(hide);
+            small("rewatch.actor.show_from_here", x + half + 2, y, half, b -> setHide(k, false), "rewatch.actor.hide.tip").selected(!hide);
+            return;
+        }
+        // The actor itself.
+        titleBarNoTime(Component.literal(a.name), Theme.ACTOR);
+        int y = contentTop();
+        Entity e = actorEntity(a);
+        faintLabels.add(new Label(x, y, e == null ? Component.translatable("rewatch.actor.not_here")
+                : Component.translatable("rewatch.actor.kind." + a.kind.id())));
+        y += 12;
+        smallIcon("rewatch.actor.add_pose", "plus", x, y, w, b -> {
+            editor.addPoseKeyHere(a);
+            rebuild();
+        }, "rewatch.actor.add_pose.tip");
+        y += ROW + 2;
+        smallIcon("rewatch.actor.look_at", "target", x, y, w, b -> lookAt(a), "rewatch.actor.look_at.tip");
+        y += ROW + 2;
+        if (a.kind == com.wendify.rewatch.timeline.Actor.Kind.RECORDED) {
+            boolean hiddenNow = a.hiddenAt(session.timeMs());
+            smallIcon(hiddenNow ? "rewatch.actor.show_here" : "rewatch.actor.hide_here", hiddenNow ? "eye" : "eye_off", x, y, w, b -> {
+                editor.addHideKeyHere(a);
+                rebuild();
+            }, "rewatch.actor.hide.tip");
+            y += ROW + 2;
+        }
+        small(a.visible ? "rewatch.actor.edits_on" : "rewatch.actor.edits_off", x, y, w, b -> {
+            editor.beginEdit(a.visible ? "Hide edits" : "Show edits");
+            a.visible = !a.visible;
+            editor.changed();
+            rebuild();
+        }, "rewatch.actor.edits.tip").selected(a.visible);
+        y += ROW + 2;
+        small(com.wendify.rewatch.actor.ActorDirector.showEdits ? "rewatch.actor.all_on" : "rewatch.actor.all_off", x, y, w, b -> {
+            com.wendify.rewatch.actor.ActorDirector.showEdits = !com.wendify.rewatch.actor.ActorDirector.showEdits;
+            rebuild();
+        }, "rewatch.actor.all.tip").selected(com.wendify.rewatch.actor.ActorDirector.showEdits);
+        y += ROW + 6;
+        add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.actor.remove"), "trash", StudioButton.Style.DANGER, b -> {
+            editor.beginEdit("Remove actor");
+            editor.timeline().removeActor(a.id);
+            editor.clearSelection();
+            editor.changed();
+            rebuild();
+        }), "rewatch.actor.remove.tip", null);
+    }
+
+    /** Puts the free camera a few blocks in front of the entity, facing it. */
+    private void lookAt(com.wendify.rewatch.timeline.Actor a) {
+        Entity e = actorEntity(a);
+        if (e == null) {
+            flash(Component.translatable("rewatch.actor.not_here"));
+            return;
+        }
+        editor.stopPreview();
+        float yaw = e instanceof net.minecraft.world.entity.LivingEntity l ? l.yBodyRot : e.getYRot();
+        double dist = 1.6 + e.getBbHeight() * 1.1;
+        double rad = Math.toRadians(yaw);
+        // In front of it (the way it faces), a little above, looking back at its middle.
+        double cx = e.getX() - Math.sin(rad) * dist, cz = e.getZ() + Math.cos(rad) * dist;
+        double cy = e.getY() + e.getBbHeight() * 0.5 + dist * 0.35;
+        double dx = e.getX() - cx, dy = e.getY() + e.getBbHeight() * 0.5 - cy, dz = e.getZ() - cz;
+        float camYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float camPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        CameraPose now = session.camera().currentPose();
+        session.camera().force(new CameraPose(cx, cy, cz, camYaw, camPitch, 0, now.fov()));
+        session.camera().release();
+    }
+
+    private void setHide(TrackKey<Boolean> k, boolean hide) {
+        if (!Boolean.valueOf(hide).equals(k.value)) {
+            editor.beginEdit(hide ? "Hide entity" : "Show entity");
+            k.value = hide;
+            editor.changed();
+        }
+        rebuild();
+    }
+
+    /** A title bar with just a name and delete (for an actor, which has no time). */
+    private void titleBarNoTime(Component name, int color) {
+        title(name, color);
+        int right = inspectorX() + INSPECTOR_W - 4;
+        int by = TOP_H + 4 + (BAR_H - 14) / 2 + 1;
+        add(new StudioButton(right - 14, by, 14, 14, Component.empty(), "trash", StudioButton.Style.DANGER, b -> {
+            editor.deleteSelected();
+            rebuild();
+        }), "rewatch.actor.remove.tip", "Del");
+        inspectorTitleRight = right - 18;
+    }
+
+    private void editPose(TrackKey<Pose> k, String what, java.util.function.UnaryOperator<Pose> change) {
+        Pose before = k.value == null ? Pose.NEUTRAL : k.value;
+        Pose after = change.apply(before);
+        if (!after.equals(k.value)) {
+            editor.beginEdit(what);
+            k.value = after;
+            editor.changed();
+        }
+    }
+
+    private static Pose.Root root(TrackKey<Pose> k) {
+        return k.value == null ? Pose.Root.IDENTITY : k.value.root();
+    }
+
+    private void buildPoseKeyInspector(com.wendify.rewatch.timeline.Actor a, TrackKey<Pose> k) {
+        trackTitleBar("rewatch.inspector.title.pose", Theme.ACTOR, k, a.pose(), "pose key");
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = contentTop();
+        int half = (w - 2) / 2, third = (w - 4) / 3;
+        y = trackKeyRows(k, a.pose(), x, y, w, "pose key");
+        // "No pose": hands the entity back to the game's own animation from this key.
+        boolean none = k.value == null;
+        small("rewatch.actor.posed", x, y, half, b -> {
+            if (k.value == null) {
+                editPose(k, "Pose entity", p -> p);
+            }
+            rebuild();
+        }, "rewatch.actor.posed.tip").selected(!none);
+        small("rewatch.actor.no_pose", x + half + 2, y, half, b -> {
+            if (k.value != null) {
+                editor.beginEdit("Release pose");
+                k.value = null;
+                editor.changed();
+            }
+            rebuild();
+        }, "rewatch.actor.no_pose.tip").selected(none);
+        y += ROW + 4;
+        if (none) {
+            faintLabels.add(new Label(x, y, Component.translatable("rewatch.actor.no_pose.note")));
+            return;
+        }
+        Entity e = actorEntity(a);
+        double depth = e == null ? 0.6 : e.getBbWidth();
+        double tall = e == null ? 1.8 : e.getBbHeight();
+        if (section("pose_presets", "rewatch.actor.section.presets", x, y, w)) {
+            y += SECTION_OPEN;
+            String[] names = {"stand", "on_back", "face_down", "on_side"};
+            Pose.Root[] roots = Pose.presets(depth, tall);
+            for (int i = 0; i < names.length; i++) {
+                Pose.Root r = roots[i];
+                int bx = x + (i % 2) * (half + 2), by = y + (i / 2) * (ROW + 2);
+                small("rewatch.actor.preset." + names[i], bx, by, half, b -> {
+                    editPose(k, "Pose preset", p -> p.withRoot(r).withFreeze(r != Pose.Root.IDENTITY || p.freeze()));
+                    rebuild();
+                }, "rewatch.actor.preset.tip").selected(root(k).equals(r));
+            }
+            y += 2 * (ROW + 2) + 2;
+        } else {
+            y += SECTION_CLOSED;
+        }
+        if (section("pose_body", "rewatch.actor.section.body", x, y, w)) {
+            y += SECTION_OPEN;
+            String[] turn = {"rewatch.actor.tip_back", "rewatch.inspector.yaw", "rewatch.actor.tip_side"};
+            for (int i = 0; i < 3; i++) {
+                faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.translatable(turn[i])));
+            }
+            y += 10;
+            fields.add(new NumberField(x, y, third, "", 0, () -> root(k).pitch(), v -> editPose(k, "Turn body", p -> p.withRoot(withRoot(p.root(), 0, v))), 1));
+            fields.add(new NumberField(x + third + 2, y, third, "", 0, () -> root(k).yaw(), v -> editPose(k, "Turn body", p -> p.withRoot(withRoot(p.root(), 1, v))), 1));
+            fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> root(k).roll(), v -> editPose(k, "Turn body", p -> p.withRoot(withRoot(p.root(), 2, v))), 1));
+            y += 17;
+            String[] move = {"rewatch.actor.left", "rewatch.actor.up", "rewatch.actor.forward"};
+            for (int i = 0; i < 3; i++) {
+                faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.translatable(move[i])));
+            }
+            y += 10;
+            for (int i = 0; i < 3; i++) {
+                int idx = 3 + i;
+                fields.add(new NumberField(x + i * (third + 2), y, third, "", 0, () -> rootValue(root(k), idx),
+                        v -> editPose(k, "Move body", p -> p.withRoot(withRoot(p.root(), idx, v))), 2));
+            }
+            y += 17;
+            fields.add(new NumberField(x, y, half, "rewatch.actor.scale", labelWidth("rewatch.actor.scale"), () -> root(k).scale(),
+                    v -> editPose(k, "Scale body", p -> p.withRoot(withRoot(p.root(), 6, Math.max(0.05, Math.min(10, v))))), 2));
+            y += 17;
+        } else {
+            y += SECTION_CLOSED;
+        }
+        if (section("pose_place", "rewatch.actor.section.place", x, y, w)) {
+            y += SECTION_OPEN;
+            boolean pinned = k.value.pin() != null;
+            Toggle pin = new Toggle(x, y, Component.translatable("rewatch.actor.pin"), pinned, on -> {
+                Entity now = actorEntity(a);
+                if (on && now == null) {
+                    flash(Component.translatable("rewatch.actor.not_here"));
+                    rebuild();
+                    return;
+                }
+                editPose(k, on ? "Pin entity" : "Unpin entity", p -> p.withPin(on ? pinOf(now) : null));
+                rebuild();
+            });
+            pin.setTooltip(tip("rewatch.actor.pin.tip", null));
+            addRenderableWidget(pin);
+            y += 16;
+            if (pinned) {
+                smallIcon("rewatch.actor.pin_here", "target", x, y, w, b -> {
+                    Entity now = actorEntity(a);
+                    if (now != null) {
+                        editPose(k, "Pin entity", p -> p.withPin(pinOf(now)));
+                    }
+                    rebuild();
+                }, "rewatch.actor.pin_here.tip");
+                y += ROW + 2;
+            }
+            Toggle freeze = new Toggle(x, y, Component.translatable("rewatch.actor.freeze"), k.value.freeze(), on -> {
+                editPose(k, on ? "Freeze walk" : "Unfreeze walk", p -> p.withFreeze(on));
+                rebuild();
+            });
+            freeze.setTooltip(tip("rewatch.actor.freeze.tip", null));
+            addRenderableWidget(freeze);
+            y += 16;
+        } else {
+            y += SECTION_CLOSED;
+        }
+    }
+
+    /** The entity's place right now (as drawn this frame), for a pin. */
+    private Pose.Pin pinOf(Entity e) {
+        float pt = mc().getTimer().getGameTimeDeltaPartialTick(false);
+        float yaw = e instanceof net.minecraft.world.entity.LivingEntity l
+                ? net.minecraft.util.Mth.rotLerp(pt, l.yBodyRotO, l.yBodyRot) : e.getYRot();
+        return new Pose.Pin(net.minecraft.util.Mth.lerp(pt, e.xo, e.getX()), net.minecraft.util.Mth.lerp(pt, e.yo, e.getY()),
+                net.minecraft.util.Mth.lerp(pt, e.zo, e.getZ()), yaw);
+    }
+
+    private static double rootValue(Pose.Root r, int i) {
+        return switch (i) {
+            case 0 -> r.pitch();
+            case 1 -> r.yaw();
+            case 2 -> r.roll();
+            case 3 -> r.x();
+            case 4 -> r.y();
+            case 5 -> r.z();
+            default -> r.scale();
+        };
+    }
+
+    private static Pose.Root withRoot(Pose.Root r, int i, double v) {
+        double[] d = {r.pitch(), r.yaw(), r.roll(), r.x(), r.y(), r.z(), r.scale()};
+        d[i] = v;
+        return new Pose.Root(d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
     }
 
     // ------------------------------------------------------------------ colour grade
@@ -1478,7 +1766,7 @@ public final class EditorScreen extends Screen {
             gradeLook.setMessage(lookName(look(gradeKey)));
         }
         if (picker != null) {
-            if (editor.selectedId() != picker.keyframeId) {
+            if (picker.keyframeId != ANIMATE_PICK && editor.selectedId() != picker.keyframeId) {
                 closePicker();
             } else {
                 picker.refresh(aimedEntity(), session.isSeeking());
@@ -1777,7 +2065,9 @@ public final class EditorScreen extends Screen {
             }
             if (button == 0 && inWorld(mx, my)) {
                 DepthOfField.Pick p = DepthOfField.pick(mx / width, my / height);
-                if (p != null && p.entity() != null) {
+                if (p != null && p.entity() != null && picker.keyframeId == ANIMATE_PICK) {
+                    animate(p.entity());
+                } else if (p != null && p.entity() != null) {
                     attachTo(picker.keyframeId, p.entity());
                 } else {
                     flash(Component.translatable("rewatch.attach.missed"));
@@ -2147,6 +2437,7 @@ public final class EditorScreen extends Screen {
         if (!editor.gradeLane()) {
             menu.add("rewatch.track.grade", () -> editor.showGradeLane = true);
         }
+        menu.add("rewatch.track.animate", () -> openAnimatePicker(y));
         menu.fitTo(width, height);
         contextMenu = menu;
     }
@@ -2156,6 +2447,36 @@ public final class EditorScreen extends Screen {
         double time = h == null ? TIMELINE.msAt(mx) : h.timeMs();
         long t = Math.round(Math.round(time / 50.0) * 50.0);
         ContextMenu menu = new ContextMenu((int) mx, (int) my);
+        TimelineWidget.ActorHover ah = TIMELINE.actorHover();
+        if (ah != null) {
+            com.wendify.rewatch.timeline.Actor actor = ah.actor();
+            if (ah.key() != null) {
+                editor.selectActor(actor.id, ah.key().id);
+                menu.add("rewatch.menu.go_to", () -> session.seek(ah.key().timeMs));
+                menu.add("rewatch.menu.delete_key", editor::deleteSelected);
+            } else {
+                long at = Math.round(Math.round(ah.timeMs() / 50.0) * 50.0);
+                menu.add("rewatch.actor.add_pose", () -> {
+                    session.seek(at);
+                    editor.addPoseKeyHere(actor);
+                });
+                if (actor.kind == com.wendify.rewatch.timeline.Actor.Kind.RECORDED) {
+                    menu.add(actor.hiddenAt(at) ? "rewatch.actor.show_here" : "rewatch.actor.hide_here", () -> {
+                        session.seek(at);
+                        editor.addHideKeyHere(actor);
+                    });
+                }
+                menu.add("rewatch.actor.remove", () -> {
+                    editor.beginEdit("Remove actor");
+                    editor.timeline().removeActor(actor.id);
+                    editor.clearSelection();
+                    editor.changed();
+                });
+            }
+            menu.fitTo(width, height);
+            contextMenu = menu;
+            return;
+        }
         if (h != null && h.keyframe() != null) {
             Keyframe k = h.keyframe();
             editor.select(k.id);

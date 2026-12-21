@@ -42,6 +42,8 @@ public final class Theme {
     public static final int IMPACT = 0xFFFF9466;
     public static final int SPEED = 0xFFB59CFF;
     public static final int MARKER = 0xFFC792EA;
+    /** Actor rows (poses, puppets). */
+    public static final int ACTOR = 0xFF9BE07A;
     public static final int RANGE = 0x305AA7FF;
     public static final int RECORD = 0xFFFF3B3B;
     public static final int WARNING = 0xFFFFB347;

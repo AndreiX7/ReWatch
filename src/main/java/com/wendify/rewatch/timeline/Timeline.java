@@ -20,6 +20,8 @@ public final class Timeline {
     private final Track<Shake> shake = new Track<>(this);
     /** Colour grade keys (a null value is the plain picture from there). */
     private final Track<Grade> grade = new Track<>(this);
+    /** Entities this timeline animates (poses, puppets, mouths). */
+    private final List<Actor> actors = new ArrayList<>();
     /** Export range; null means the first / last keyframe (or the whole recording when there are none). */
     @Nullable
     public Long inMs;
@@ -156,6 +158,66 @@ public final class Timeline {
         return grade;
     }
 
+    // ------------------------------------------------------------------ actors
+
+    public List<Actor> actors() {
+        return actors;
+    }
+
+    public Actor addActor(java.util.UUID entity, Actor.Kind kind, String name) {
+        Actor a = new Actor(this, newId(), entity, kind, name);
+        actors.add(a);
+        touch();
+        return a;
+    }
+
+    /** Adds an actor as loaded (keeps its id). */
+    public Actor loadActor(int id, java.util.UUID entity, Actor.Kind kind, String name) {
+        ensureNextIdAbove(id);
+        Actor a = new Actor(this, id, entity, kind, name);
+        actors.add(a);
+        return a;
+    }
+
+    @Nullable
+    public Actor actor(int id) {
+        for (Actor a : actors) {
+            if (a.id == id) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public Actor actorFor(java.util.UUID entity) {
+        for (Actor a : actors) {
+            if (a.entity.equals(entity)) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    /** The actor that owns a key on one of its lanes. */
+    @Nullable
+    public Actor actorOfKey(int keyId) {
+        for (Actor a : actors) {
+            if (a.key(keyId) != null) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    public boolean removeActor(int id) {
+        boolean removed = actors.removeIf(a -> a.id == id);
+        if (removed) {
+            touch();
+        }
+        return removed;
+    }
+
     // ------------------------------------------------------------------ speed track
 
     public List<SpeedKey> speedKeys() {
@@ -260,6 +322,9 @@ public final class Timeline {
         shake.copyInto(t.shake);
         grade.copyInto(t.grade);
         t.markers.addAll(markers);
+        for (Actor a : actors) {
+            t.actors.add(a.copy(t));
+        }
         t.inMs = inMs;
         t.outMs = outMs;
         t.dayTime = dayTime;

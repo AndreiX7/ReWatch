@@ -1,0 +1,113 @@
+package com.wendify.rewatch.timeline;
+
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The pose an Animation lane gives at a moment. Before the first key the entity is as recorded; between keys the pose
+ * blends with the left key's easing; after the last key it holds (a key with no pose hands back to the game). A part
+ * named in only one of two keys fades in or out across the segment, and a "no pose" key on one side blends to or from
+ * the game's own animation. Pure maths, no Minecraft.
+ */
+public final class PoseBlend {
+    private PoseBlend() {
+    }
+
+    /**
+     * A resolved pose for one frame.
+     *
+     * @param pinFrom where the pin starts (null: the entity's own place), and pinTo where it ends; pinU how far along
+     * @param weight  how much of the root and bones applies (1 except while blending from or to "no pose")
+     */
+    public record Frame(Pose.Root root, Map<String, Pose.Bone> bones, @Nullable Pose.Pin pinFrom,
+                        @Nullable Pose.Pin pinTo, double pinU, boolean freeze) {
+        public boolean pinned() {
+            return pinFrom != null || pinTo != null;
+        }
+    }
+
+    /** The pose at a time, or null where the entity is left as recorded. */
+    @Nullable
+    public static Frame at(List<TrackKey<Pose>> keys, double timeMs) {
+        if (keys.isEmpty() || timeMs < keys.getFirst().timeMs - 0.5) {
+            return null;
+        }
+        int i = 0;
+        for (int j = 0; j < keys.size(); j++) {
+            if (keys.get(j).timeMs <= timeMs + 0.5) {
+                i = j;
+            }
+        }
+        TrackKey<Pose> a = keys.get(i);
+        TrackKey<Pose> b = i + 1 < keys.size() ? keys.get(i + 1) : null;
+        if (b == null || a.easing == Easing.HOLD) {
+            return a.value == null ? null : whole(a.value);
+        }
+        double u = a.blend(timeMs, b.timeMs);
+        if (a.value == null && b.value == null) {
+            return null;
+        }
+        return blend(a.value, b.value, u);
+    }
+
+    private static Frame whole(Pose p) {
+        return new Frame(p.root(), p.bones(), p.pin(), p.pin(), 1, p.freeze());
+    }
+
+    /** Blends two poses (either may be null for "the game's own animation"). */
+    public static Frame blend(@Nullable Pose a, @Nullable Pose b, double u) {
+        Pose.Root ra = a == null ? Pose.Root.IDENTITY : a.root();
+        Pose.Root rb = b == null ? Pose.Root.IDENTITY : b.root();
+        Pose.Root root = ra.lerp(rb, u);
+
+        Map<String, Pose.Bone> ba = a == null ? Map.of() : a.bones();
+        Map<String, Pose.Bone> bb = b == null ? Map.of() : b.bones();
+        Set<String> names = new LinkedHashSet<>(ba.keySet());
+        names.addAll(bb.keySet());
+        Map<String, Pose.Bone> bones = new LinkedHashMap<>();
+        for (String n : names) {
+            Pose.Bone x = ba.get(n), y = bb.get(n);
+            Pose.Bone out;
+            if (x != null && y != null && x.mode() == y.mode()) {
+                out = new Pose.Bone(lerp(x.x(), y.x(), u), lerp(x.y(), y.y(), u), lerp(x.z(), y.z(), u), x.mode(),
+                        lerp(x.weight(), y.weight(), u));
+            } else if (x != null && y != null) {
+                // Mode changes mid-way: switch at the middle.
+                out = u < 0.5 ? x : y;
+            } else if (x != null) {
+                out = new Pose.Bone(x.x(), x.y(), x.z(), x.mode(), x.weight() * (1 - u));
+            } else {
+                out = new Pose.Bone(y.x(), y.y(), y.z(), y.mode(), y.weight() * u);
+            }
+            if (out.weight() > 1e-4) {
+                bones.put(n, out);
+            }
+        }
+        Pose.Pin pa = a == null ? null : a.pin();
+        Pose.Pin pb = b == null ? null : b.pin();
+        boolean freeze = a != null ? a.freeze() || (b != null && b.freeze() && u > 0) : b != null && b.freeze() && u > 0;
+        return new Frame(root, bones, pa, pb, u, freeze);
+    }
+
+    /**
+     * Where to draw a pinned entity: blends from the pin it starts at (or its own place) to where it ends (or its own
+     * place), so stepping into or out of a pinned pose glides instead of jumping. Returns {x, y, z, bodyYaw or NaN}.
+     */
+    public static double[] pinPlace(Frame f, double ownX, double ownY, double ownZ, float ownYaw) {
+        double[] from = f.pinFrom() == null ? new double[] {ownX, ownY, ownZ, ownYaw}
+                : new double[] {f.pinFrom().x(), f.pinFrom().y(), f.pinFrom().z(), f.pinFrom().yaw()};
+        double[] to = f.pinTo() == null ? new double[] {ownX, ownY, ownZ, ownYaw}
+                : new double[] {f.pinTo().x(), f.pinTo().y(), f.pinTo().z(), f.pinTo().yaw()};
+        double u = f.pinU();
+        double yaw = from[3] + PathEvaluator.wrapDegrees(to[3] - from[3]) * u;
+        return new double[] {lerp(from[0], to[0], u), lerp(from[1], to[1], u), lerp(from[2], to[2], u), yaw};
+    }
+
+    private static double lerp(double a, double b, double u) {
+        return a + (b - a) * u;
+    }
+}

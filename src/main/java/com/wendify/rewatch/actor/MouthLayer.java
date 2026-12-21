@@ -3,6 +3,7 @@ package com.wendify.rewatch.actor;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.timeline.MouthShape;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;

@@ -14,6 +14,9 @@ import com.wendify.rewatch.timeline.Grade;
 import com.wendify.rewatch.timeline.Shake;
 import com.wendify.rewatch.timeline.Timeline;
 import com.wendify.rewatch.timeline.TrackKey;
+import com.wendify.rewatch.timeline.Actor;
+import com.wendify.rewatch.timeline.ActorKeys;
+import com.wendify.rewatch.timeline.Pose;
 import com.wendify.rewatch.timeline.TimelineJson;
 import com.wendify.rewatch.timeline.UndoStack;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +48,9 @@ public final class EditorState {
     private int selectedLensKey = -1;
     private int selectedShakeKey = -1;
     private int selectedGradeKey = -1;
+    /** The selected actor (its row), and a key on one of its lanes (or -1 for the actor itself). */
+    private int selectedActor = -1;
+    private int selectedActorKey = -1;
     /** Effect lanes shown on the timeline even before they have keys (the "+ lane" button). */
     public boolean showLensLane, showShakeLane, showGradeLane;
     private boolean previewing;
@@ -262,6 +268,19 @@ public final class EditorState {
             timeline().shake().remove(selectedShakeKey);
             selectedShakeKey = -1;
             changed();
+        } else if (selectedActorKey >= 0 && selectedActor() != null) {
+            beginEdit("Delete actor key");
+            Actor a = selectedActor();
+            a.pose().remove(selectedActorKey);
+            a.hidden().remove(selectedActorKey);
+            ActorKeys.removeExtra(a, selectedActorKey);
+            selectedActorKey = -1;
+            changed();
+        } else if (selectedActor >= 0 && selectedActor() != null) {
+            beginEdit("Remove actor");
+            timeline().removeActor(selectedActor);
+            selectedActor = -1;
+            changed();
         } else if (selectedGradeKey >= 0) {
             beginEdit("Delete grade key");
             timeline().grade().remove(selectedGradeKey);
@@ -311,6 +330,13 @@ public final class EditorState {
         }
         if (t.grade().key(selectedGradeKey) == null) {
             selectedGradeKey = -1;
+        }
+        Actor a = t.actor(selectedActor);
+        if (a == null) {
+            selectedActor = -1;
+            selectedActorKey = -1;
+        } else if (a.key(selectedActorKey) == null && ActorKeys.extraKey(a, selectedActorKey) == null) {
+            selectedActorKey = -1;
         }
         dirty = true;
         lastChange = Util.getMillis();
@@ -369,6 +395,70 @@ public final class EditorState {
         selectedLensKey = -1;
         selectedShakeKey = -1;
         selectedGradeKey = -1;
+        selectedActor = -1;
+        selectedActorKey = -1;
+    }
+
+    // ------------------------------------------------------------------ actors
+
+    @Nullable
+    public Actor selectedActor() {
+        return selectedActor < 0 ? null : timeline().actor(selectedActor);
+    }
+
+    /** The selected key on the selected actor's lanes, or null. */
+    @Nullable
+    public TrackKey<?> selectedActorKey() {
+        Actor a = selectedActor();
+        if (a == null || selectedActorKey < 0) {
+            return null;
+        }
+        TrackKey<?> k = a.key(selectedActorKey);
+        return k != null ? k : ActorKeys.extraKey(a, selectedActorKey);
+    }
+
+    public void selectActor(int actorId, int keyId) {
+        clearSelection();
+        selectedActor = actorId;
+        selectedActorKey = keyId;
+    }
+
+    /** Starts animating an entity (or selects it if it already is). */
+    public Actor animate(java.util.UUID entity, String name) {
+        Actor existing = timeline().actorFor(entity);
+        if (existing != null) {
+            selectActor(existing.id, -1);
+            return existing;
+        }
+        beginEdit("Animate " + name);
+        Actor a = timeline().addActor(entity, Actor.Kind.RECORDED, name);
+        selectActor(a.id, -1);
+        changed();
+        return a;
+    }
+
+    /** Adds a pose key at the playhead, carrying on the pose there (standing as recorded when there is none). */
+    public TrackKey<Pose> addPoseKeyHere(Actor a) {
+        long t = Math.round(session.timeMs());
+        beginEdit(a.pose().at(t) != null ? "Update pose key" : "Add pose key");
+        TrackKey<Pose> before = a.pose().before(t);
+        Pose carry = before != null && before.value != null ? before.value : Pose.NEUTRAL;
+        TrackKey<Pose> k = a.pose().set(t, carry);
+        selectActor(a.id, k.id);
+        changed();
+        return k;
+    }
+
+    /** Adds a hide (or show) key at the playhead, the opposite of what is there now. */
+    public TrackKey<Boolean> addHideKeyHere(Actor a) {
+        long t = Math.round(session.timeMs());
+        boolean hide = !a.hiddenAt(t);
+        beginEdit(hide ? "Hide entity" : "Show entity");
+        TrackKey<Boolean> k = a.hidden().set(t, hide);
+        k.easing = com.wendify.rewatch.timeline.Easing.HOLD;
+        selectActor(a.id, k.id);
+        changed();
+        return k;
     }
 
     public int selectedSpeedKey() {
@@ -531,10 +621,31 @@ public final class EditorState {
             return;
         }
         try {
-            Files.writeString(file, TimelineJson.write(new TimelineJson.Project(timelines, active)), StandardCharsets.UTF_8);
+            String json = TimelineJson.write(new TimelineJson.Project(timelines, active));
+            backupOldFormat(json);
+            Files.writeString(file, json, StandardCharsets.UTF_8);
             dirty = false;
         } catch (Exception e) {
             ReWatch.LOGGER.warn("Could not save {}", file.getFileName(), e);
+        }
+    }
+
+    /**
+     * The first time a 0.1 timeline is saved with actors in it, keeps the old file beside it (.bak): ReWatch 0.1 would
+     * drop the actors if it saved the file again, so the user can go back.
+     */
+    private void backupOldFormat(String json) {
+        if (!json.contains("\"actors\"") || !Files.exists(file)) {
+            return;
+        }
+        try {
+            String old = Files.readString(file, StandardCharsets.UTF_8);
+            Path bak = file.resolveSibling(file.getFileName() + ".bak");
+            if (!old.contains("\"actors\"") && !Files.exists(bak)) {
+                Files.writeString(bak, old, StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) {
+            ReWatch.LOGGER.warn("Could not back up {}", file.getFileName(), e);
         }
     }
 

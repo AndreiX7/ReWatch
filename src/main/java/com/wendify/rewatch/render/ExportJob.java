@@ -361,6 +361,8 @@ public final class ExportJob {
 
     private void frameStart() {
         applySize();
+        com.wendify.rewatch.actor.ActorDirector.applyFrame(evaluator.timeline(),
+                phase == Phase.RENDERING ? targetMs : timeMap.startMs());
         CameraPose pose = null;
         if (hasPath) {
             double at = phase == Phase.RENDERING ? targetMs : timeMap.startMs();
