@@ -610,9 +610,43 @@ public final class EditorState {
      */
     public int lipSync(com.wendify.rewatch.timeline.VoiceLine v, Actor speaker, java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys) {
         beginEdit("Lip sync");
+        return writeLipSync(v, speaker, keys);
+    }
+
+    /**
+     * Lip syncs a line onto its speaker with the line's own settings (and speech filter), from the decoded file.
+     * {@code undoStep} false keeps it inside the edit already open (a slider being dragged). Returns the key count, or
+     * -1 when the line has no speaker or its file cannot be read.
+     */
+    public int lipSyncLine(com.wendify.rewatch.timeline.VoiceLine v, boolean undoStep) {
+        Actor who = v.speaker(timeline());
+        com.wendify.rewatch.timeline.WavReader.Audio audio = com.wendify.rewatch.actor.VoiceAssets.load(v);
+        if (who == null || audio == null) {
+            return -1;
+        }
+        float[] mono = audio.mono();
+        if (v.voiceFilter) {
+            mono = com.wendify.rewatch.timeline.LipSync.voiceBand(mono, audio.sampleRate());
+        }
+        java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys =
+                com.wendify.rewatch.timeline.LipSync.analyse(mono, audio.sampleRate(), v.lipSettings());
+        if (undoStep) {
+            beginEdit("Lip sync");
+        }
+        v.lipSynced = true;
+        return writeLipSync(v, who, keys);
+    }
+
+    /** Removes the mouth keys a line covers from an actor (its speaker before a change). */
+    public void clearLineMouth(com.wendify.rewatch.timeline.VoiceLine v, Actor a) {
         long from = v.startMs, to = v.endMs();
-        speaker.mouth().keys().stream().filter(k -> k.timeMs >= from && k.timeMs <= to).map(k -> k.id).toList()
-                .forEach(speaker.mouth()::remove);
+        a.mouth().keys().stream().filter(k -> k.timeMs >= from && k.timeMs <= to).map(k -> k.id).toList()
+                .forEach(a.mouth()::remove);
+    }
+
+    private int writeLipSync(com.wendify.rewatch.timeline.VoiceLine v, Actor speaker, java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys) {
+        long from = v.startMs, to = v.endMs();
+        clearLineMouth(v, speaker);
         int n = 0;
         for (com.wendify.rewatch.timeline.LipSync.Key k : keys) {
             long at = v.startMs + k.timeMs() - v.trimStartMs;

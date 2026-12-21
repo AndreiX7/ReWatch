@@ -215,6 +215,14 @@ public final class TimelineJson {
                 if (v.positional) {
                     j.addProperty("positional", true);
                 }
+                JsonObject lip = new JsonObject();
+                lip.addProperty("sensitivity", v.lipSensitivity);
+                lip.addProperty("open", v.lipOpen);
+                lip.addProperty("round", v.lipRound);
+                lip.addProperty("hold", v.lipHoldMs);
+                lip.addProperty("filter", v.voiceFilter);
+                lip.addProperty("synced", v.lipSynced);
+                j.add("lipSync", lip);
                 voices.add(j);
             }
             o.add("voices", voices);
@@ -349,6 +357,15 @@ public final class TimelineJson {
                 v.actorId = j.has("actor") ? j.get("actor").getAsInt() : -1;
                 v.gain = j.has("gain") ? j.get("gain").getAsDouble() : 1;
                 v.positional = j.has("positional") && j.get("positional").getAsBoolean();
+                if (j.has("lipSync")) {
+                    JsonObject lip = j.getAsJsonObject("lipSync");
+                    v.lipSensitivity = lip.has("sensitivity") ? lip.get("sensitivity").getAsDouble() : 0.5;
+                    v.lipOpen = lip.has("open") ? lip.get("open").getAsDouble() : 0.12;
+                    v.lipRound = lip.has("round") ? lip.get("round").getAsDouble() : 0.5;
+                    v.lipHoldMs = lip.has("hold") ? lip.get("hold").getAsInt() : 60;
+                    v.voiceFilter = !lip.has("filter") || lip.get("filter").getAsBoolean();
+                    v.lipSynced = lip.has("synced") && lip.get("synced").getAsBoolean();
+                }
             }
         }
         boolean anyFocus = oldEffects.stream().anyMatch(x -> x[1] != null);

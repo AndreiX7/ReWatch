@@ -48,6 +48,10 @@ public final class ReplayBrowserScreen extends Screen {
     @Nullable
     private Path selectedPath;
     private double scroll;
+    /** True while the scroll bar thumb is held with the left mouse button. */
+    private boolean draggingBar;
+    /** Where on the thumb (pixels from its top) it was grabbed, so it doesn't jump while dragging. */
+    private double barGrab;
     private long lastClick;
     @Nullable
     private Path lastClickPath;
@@ -213,6 +217,39 @@ public final class ReplayBrowserScreen extends Screen {
     private void clampScroll() {
         int max = Math.max(0, shown.size() * ROW_H - (listBottom - listTop));
         scroll = Math.max(0, Math.min(max, scroll));
+    }
+
+    /** Content taller than the list, so the scroll bar is shown. */
+    private boolean hasScrollBar() {
+        return !all.isEmpty() && shown.size() * ROW_H > listBottom - listTop;
+    }
+
+    private int barHeight() {
+        int content = shown.size() * ROW_H, view = listBottom - listTop;
+        return Math.max(12, view * view / content);
+    }
+
+    private int barTop() {
+        int content = shown.size() * ROW_H, view = listBottom - listTop;
+        return listTop + (int) ((view - barHeight()) * scroll / (content - view));
+    }
+
+    /** The scroll bar's clickable strip: right of the rows, a few pixels wider than the drawn thumb. */
+    private boolean isOverScrollBar(double mx, double my) {
+        return hasScrollBar() && mx >= px + pw - 6 && mx < px + pw - 1 && my >= listTop && my < listBottom;
+    }
+
+    private boolean isOverThumb(double mx, double my) {
+        int by = barTop();
+        return isOverScrollBar(mx, my) && my >= by && my < by + barHeight();
+    }
+
+    /** Scrolls so the thumb's top sits at {@code thumbTop} (screen y). */
+    private void scrollThumbTo(double thumbTop) {
+        int content = shown.size() * ROW_H, view = listBottom - listTop;
+        int travel = view - barHeight();
+        scroll = travel <= 0 ? 0 : (thumbTop - listTop) * (content - view) / (double) travel;
+        clampScroll();
     }
 
     private int rowTop(int i) {
@@ -412,11 +449,10 @@ public final class ReplayBrowserScreen extends Screen {
         }
         g.disableScissor();
         // Scroll bar.
-        int content = shown.size() * ROW_H, view = listBottom - listTop;
-        if (content > view) {
-            int bar = Math.max(12, view * view / content);
-            int by = listTop + (int) ((view - bar) * scroll / (content - view));
-            g.fill(px + pw - 4, by, px + pw - 3, by + bar, Theme.TEXT_FAINT);
+        if (hasScrollBar()) {
+            int bar = barHeight(), by = barTop();
+            boolean lit = draggingBar || isOverThumb(mouseX, mouseY);
+            g.fill(px + pw - 5, by, px + pw - 2, by + bar, lit ? Theme.TEXT_DIM : Theme.TEXT_FAINT);
         }
     }
 
@@ -457,6 +493,18 @@ public final class ReplayBrowserScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        // The scroll bar comes first so a press on it never reaches a row or its buttons.
+        if (button == 0 && isOverScrollBar(mx, my)) {
+            if (isOverThumb(mx, my)) {
+                barGrab = my - barTop();
+            } else {
+                // Track click: jump so the thumb is centred on the click, then keep dragging.
+                barGrab = barHeight() / 2.0;
+                scrollThumbTo(my - barGrab);
+            }
+            draggingBar = true;
+            return true;
+        }
         if (super.mouseClicked(mx, my, button)) {
             return true;
         }
@@ -475,6 +523,26 @@ public final class ReplayBrowserScreen extends Screen {
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (draggingBar && button == 0) {
+            if (hasScrollBar()) {
+                scrollThumbTo(my - barGrab);
+            }
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (draggingBar && button == 0) {
+            draggingBar = false;
+            return true;
+        }
+        return super.mouseReleased(mx, my, button);
     }
 
     @Override

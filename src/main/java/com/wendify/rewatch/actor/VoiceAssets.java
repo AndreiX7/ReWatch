@@ -38,32 +38,44 @@ public final class VoiceAssets {
         return SkinSources.assetsDir(rwr).resolve(VOICES_DIR);
     }
 
-    /**
-     * Copies a WAV file into the open recording's voice folder (an identical file already there is reused, a different
-     * one with the same name gets " (2)" ...), and adds a voice line for it at {@code startMs}, as long as the file.
-     * The caller wraps this in an undo step. Throws (with a message fit to show) if the file is not a readable WAV.
-     */
-    public static VoiceLine importWav(Timeline t, Path src, long startMs) throws IOException {
-        return importWav(t, src, startMs, voicesDir());
+    /** A sound file decoded and saved as WAV in the voice folder, ready to become a voice line. */
+    public record Prepared(String file, String name, long lengthMs) {
     }
 
-    public static VoiceLine importWav(Timeline t, Path src, long startMs, Path voicesDir) throws IOException {
-        byte[] bytes = Files.readAllBytes(src);
-        WavReader.Audio audio = WavReader.read(bytes);
+    /**
+     * Decodes any supported sound file ({@link AudioDecoder}) and saves it as WAV in the open recording's voice folder
+     * (an identical file already there is reused, a different one with the same name gets " (2)" ...). Slow for big
+     * files and FFmpeg formats: call it off the render thread, then {@link #add}. Throws (with a message fit to show)
+     * if the file cannot be read.
+     */
+    public static Prepared prepare(Path src) throws IOException {
+        return prepare(src, voicesDir());
+    }
+
+    public static Prepared prepare(Path src, Path voicesDir) throws IOException {
+        AudioDecoder.Decoded d = AudioDecoder.decode(src);
+        WavReader.Audio audio = d.audio();
         if (audio.frames() == 0) {
             throw new IOException("The sound file is empty");
         }
         String fileName = src.getFileName().toString();
-        String base = fileName.toLowerCase(Locale.ROOT).endsWith(".wav") ? fileName.substring(0, fileName.length() - 4) : fileName;
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
         String safe = RecordingFiles.sanitize(base);
         Files.createDirectories(voicesDir);
-        Path target = free(voicesDir, safe, bytes);
+        Path target = free(voicesDir, safe, d.wav());
         if (!Files.exists(target)) {
-            Files.write(target, bytes);
+            Files.write(target, d.wav());
         }
         CACHE.put(target.toAbsolutePath().normalize(), new SoftReference<>(audio));
         FAILED.remove(target.toAbsolutePath().normalize());
-        return t.addVoice(target.getFileName().toString(), base, startMs, Math.max(1, audio.durationMs()));
+        PEAKS.remove(target.toAbsolutePath().normalize());
+        return new Prepared(target.getFileName().toString(), base, Math.max(1, audio.durationMs()));
+    }
+
+    /** Adds the prepared sound as a voice line at {@code startMs}. The caller wraps this in an undo step. */
+    public static VoiceLine add(Timeline t, Prepared p, long startMs) {
+        return t.addVoice(p.file(), p.name(), startMs, p.lengthMs());
     }
 
     /** {@code base.wav}, or {@code base (2).wav} ... ; an existing file with the same bytes is reused. */
@@ -117,9 +129,61 @@ public final class VoiceAssets {
         }
     }
 
+    /** Milliseconds per waveform peak. */
+    public static final int PEAK_MS = 10;
+    private static final Map<Path, float[]> PEAKS = new ConcurrentHashMap<>();
+
+    /**
+     * The line's file as loudness peaks, one per {@link #PEAK_MS} ms (0..1, scaled so the loudest is 1), for drawing
+     * its waveform; null when it cannot be read.
+     */
+    @Nullable
+    public static float[] peaks(VoiceLine v) {
+        Path dir;
+        try {
+            dir = voicesDir();
+        } catch (IllegalStateException e) {
+            return null;
+        }
+        if (v.file == null || v.file.isEmpty()) {
+            return null;
+        }
+        Path file = dir.resolve(v.file).toAbsolutePath().normalize();
+        float[] p = PEAKS.get(file);
+        if (p != null) {
+            return p;
+        }
+        WavReader.Audio audio = load(dir, v);
+        if (audio == null) {
+            return null;
+        }
+        p = peaksOf(audio.mono(), audio.sampleRate());
+        PEAKS.put(file, p);
+        return p;
+    }
+
+    static float[] peaksOf(float[] mono, int rate) {
+        int per = Math.max(1, rate * PEAK_MS / 1000);
+        float[] out = new float[(mono.length + per - 1) / per];
+        float max = 1e-6F;
+        for (int i = 0; i < out.length; i++) {
+            float m = 0;
+            for (int j = i * per, e = Math.min(mono.length, j + per); j < e; j++) {
+                m = Math.max(m, Math.abs(mono[j]));
+            }
+            out[i] = m;
+            max = Math.max(max, m);
+        }
+        for (int i = 0; i < out.length; i++) {
+            out[i] /= max;
+        }
+        return out;
+    }
+
     /** Forgets every decoded file (replay closed). */
     public static void clear() {
         CACHE.clear();
         FAILED.clear();
+        PEAKS.clear();
     }
 }

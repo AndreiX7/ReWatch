@@ -73,6 +73,39 @@ public final class LipSync {
         }
     }
 
+    /**
+     * The speech band of a sound (about 300 to 3400 Hz, two-pole high-pass then low-pass), so music bass, rumble and
+     * hiss move the mouth less. Returns a new array.
+     */
+    public static float[] voiceBand(float[] mono, int sampleRate) {
+        float[] out = biquad(mono, sampleRate, 300, true);
+        double top = Math.min(3400, sampleRate * 0.45);
+        return biquad(out, sampleRate, top, false);
+    }
+
+    /** One RBJ cookbook biquad, Q = 1/sqrt 2 (Butterworth). */
+    private static float[] biquad(float[] x, int rate, double freq, boolean highPass) {
+        double w = 2 * Math.PI * freq / rate, cos = Math.cos(w), alpha = Math.sin(w) / (2 * Math.sqrt(0.5));
+        double b0 = highPass ? (1 + cos) / 2 : (1 - cos) / 2, b1 = highPass ? -(1 + cos) : 1 - cos, b2 = b0;
+        double a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha;
+        b0 /= a0;
+        b1 /= a0;
+        b2 /= a0;
+        a1 /= a0;
+        a2 /= a0;
+        float[] y = new float[x.length];
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        for (int i = 0; i < x.length; i++) {
+            double v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1;
+            x1 = x[i];
+            y2 = y1;
+            y1 = v;
+            y[i] = (float) v;
+        }
+        return y;
+    }
+
     /** Peak RMS below this (about -80 dBFS) counts as digital silence: no keys at all. */
     private static final double SILENCE = 1e-4;
 

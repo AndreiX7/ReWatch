@@ -47,7 +47,7 @@ public final class TimelineWidget {
         /** An actor's Animation lane (pose keys); the label is the actor's name. */
         ACTOR(18, "target", "rewatch.track.actor", Theme.ACTOR),
         /** Voice lines. */
-        AUDIO(16, "sound", "rewatch.track.audio", Theme.MOUTH),
+        AUDIO(22, "sound", "rewatch.track.audio", Theme.MOUTH),
         /** A puppet's Move lane (where it stands). */
         MOVE(16, "path", "rewatch.track.move", Theme.ACTOR),
         /** Whom the head turns to. */
@@ -763,9 +763,28 @@ public final class TimelineWidget {
             if (selected) {
                 g.renderOutline(x0, top + 2, x1 - x0, h - 4, Theme.KEYFRAME_SELECTED);
             }
-            String label = font.plainSubstrByWidth(v.name, Math.max(0, x1 - x0 - 4));
+            float[] peaks = com.wendify.rewatch.actor.VoiceAssets.peaks(v);
+            int mid = top + h / 2, half = (h - 6) / 2;
+            if (peaks != null) {
+                int wave = Theme.withAlpha(0xFFFFFFFF, selected ? 0xB0 : 0x80);
+                for (int px = x0; px < x1; px++) {
+                    double a = msAt(px) - v.startMs + v.trimStartMs, b = msAt(px + 1) - v.startMs + v.trimStartMs;
+                    int i0 = (int) Math.max(0, Math.floor(a / com.wendify.rewatch.actor.VoiceAssets.PEAK_MS));
+                    int i1 = (int) Math.min(peaks.length, Math.ceil(b / com.wendify.rewatch.actor.VoiceAssets.PEAK_MS));
+                    float m = 0;
+                    for (int i = i0; i < Math.max(i1, i0 + 1) && i < peaks.length; i++) {
+                        m = Math.max(m, peaks[i]);
+                    }
+                    int bh = Math.max(0, Math.round(m * half));
+                    if (bh > 0) {
+                        g.fill(px, mid - bh, px + 1, mid + bh + 1, wave);
+                    }
+                }
+            }
+            String label = font.plainSubstrByWidth(v.name, Math.max(0, x1 - x0 - 6));
             g.enableScissor(x0, top, x1, top + h);
-            g.drawString(font, label, x0 + 2, top + (h - 8) / 2, Theme.TEXT, false);
+            g.fill(x0 + 1, top + 3, x0 + 4 + font.width(label), top + 12, Theme.withAlpha(0xFF000000, 0x70));
+            g.drawString(font, label, x0 + 2, top + 4, Theme.TEXT, false);
             g.disableScissor();
         }
     }

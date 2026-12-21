@@ -785,6 +785,7 @@ public final class EditorScreen extends Screen {
     @Nullable
     private java.util.function.Consumer<Entity> pickerAction;
     static final int SKIN_PICK = Integer.MIN_VALUE + 1;
+    static final int VOICE_PICK = Integer.MIN_VALUE + 2;
 
     /** Opens the entity list to choose an entity to animate. */
     void openAnimatePicker(int y) {
@@ -1460,29 +1461,62 @@ public final class EditorScreen extends Screen {
     private void importVoice() {
         String picked;
         try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
-            org.lwjgl.PointerBuffer filters = stack.mallocPointer(1);
-            filters.put(stack.UTF8("*.wav"));
+            String[] patterns = com.wendify.rewatch.actor.AudioDecoder.PATTERNS;
+            org.lwjgl.PointerBuffer filters = stack.mallocPointer(patterns.length);
+            for (String pat : patterns) {
+                filters.put(stack.UTF8(pat));
+            }
             filters.flip();
             picked = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
-                    Component.translatable("rewatch.voice.import").getString(), null, filters, "WAV", false);
+                    Component.translatable("rewatch.voice.import").getString(), null, filters,
+                    Component.translatable("rewatch.voice.import.filter").getString(), false);
         }
         if (picked == null || picked.isBlank()) {
             return;
         }
-        try {
+        java.nio.file.Path src = java.nio.file.Path.of(picked);
+        java.nio.file.Path dir = com.wendify.rewatch.actor.VoiceAssets.voicesDir();
+        long at = Math.round(session.timeMs());
+        com.wendify.rewatch.timeline.Actor sel = editor.selectedActor();
+        int speakerId = sel == null ? -1 : sel.id;
+        flash(Component.translatable("rewatch.voice.importing", src.getFileName().toString()));
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return com.wendify.rewatch.actor.VoiceAssets.prepare(src, dir);
+            } catch (java.io.IOException ex) {
+                throw new java.util.concurrent.CompletionException(ex);
+            }
+        }, net.minecraft.Util.backgroundExecutor()).whenComplete((prep, err) -> minecraft.execute(() -> {
+            if (minecraft.screen != this) {
+                return;
+            }
+            Throwable cause = err instanceof java.util.concurrent.CompletionException ce && ce.getCause() != null ? ce.getCause() : err;
+            if (cause instanceof com.wendify.rewatch.actor.AudioDecoder.NeedsFfmpegException nf) {
+                minecraft.setScreen(new com.wendify.rewatch.client.ui.ConfirmPromptScreen(
+                        Component.translatable("rewatch.voice.needs_ffmpeg.title"),
+                        Component.translatable("rewatch.voice.needs_ffmpeg", nf.getMessage()),
+                        Component.translatable("rewatch.voice.needs_ffmpeg.get"), false, yes -> {
+                    if (yes) {
+                        net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, "https://ffmpeg.org/download.html");
+                    } else {
+                        minecraft.setScreen(this);
+                    }
+                }));
+                return;
+            }
+            if (cause != null) {
+                flash(Component.translatable("rewatch.voice.import_failed", String.valueOf(cause.getMessage())));
+                return;
+            }
             editor.beginEdit("Add voice line");
-            com.wendify.rewatch.timeline.VoiceLine v = com.wendify.rewatch.actor.VoiceAssets.importWav(editor.timeline(),
-                    java.nio.file.Path.of(picked), Math.round(session.timeMs()));
-            com.wendify.rewatch.timeline.Actor sel = editor.selectedActor();
-            if (sel != null) {
-                v.actorId = sel.id;
+            com.wendify.rewatch.timeline.VoiceLine v = com.wendify.rewatch.actor.VoiceAssets.add(editor.timeline(), prep, at);
+            if (speakerId >= 0 && editor.timeline().actor(speakerId) != null) {
+                v.actorId = speakerId;
             }
             editor.selectVoice(v.id);
             editor.changed();
             rebuild();
-        } catch (Exception ex) {
-            flash(Component.translatable("rewatch.voice.import_failed", String.valueOf(ex.getMessage())));
-        }
+        }));
     }
 
     private void buildVoiceInspector(com.wendify.rewatch.timeline.VoiceLine v) {
@@ -1507,7 +1541,7 @@ public final class EditorScreen extends Screen {
         })), null);
         smallIcon("rewatch.inspector.go_to", "target", x + half + 2, y, half, b -> session.seek(v.startMs), null);
         y += ROW + 4;
-        // Who says it: cycles through the actors.
+        // Who says it: an actor, or any entity picked from the list / the world (it becomes an actor).
         java.util.List<com.wendify.rewatch.timeline.Actor> actors = editor.timeline().actors();
         com.wendify.rewatch.timeline.Actor speaker = v.speaker(editor.timeline());
         add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.voice.speaker",
@@ -1518,27 +1552,18 @@ public final class EditorScreen extends Screen {
             for (com.wendify.rewatch.timeline.Actor a : actors) {
                 menu.addLiteral(Component.literal(a.name), speaker == a, () -> setSpeaker(v, a.id));
             }
+            menu.separator();
+            menu.addLiteral(Component.translatable("rewatch.voice.pick_entity"), false,
+                    () -> openActionPicker(VOICE_PICK, b.getY(), ent -> {
+                        com.wendify.rewatch.timeline.Actor a = editor.animate(ent.getUUID(), ent.getName().getString());
+                        editor.selectVoice(v.id);
+                        setSpeaker(v, a.id);
+                    }));
             menu.fitTo(width, height);
             contextMenu = menu;
         }).dropdown(), "rewatch.voice.speaker.tip", null);
-        y += ROW + 2;
-        small("rewatch.voice.lip_sync", x, y, w, b -> {
-            com.wendify.rewatch.timeline.Actor who = v.speaker(editor.timeline());
-            if (who == null) {
-                flash(Component.translatable("rewatch.voice.need_speaker"));
-                return;
-            }
-            try {
-                com.wendify.rewatch.timeline.WavReader.Audio audio = com.wendify.rewatch.actor.VoiceAssets.load(v);
-                java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys = com.wendify.rewatch.timeline.LipSync.analyse(audio.mono(), audio.sampleRate());
-                int n = editor.lipSync(v, who, keys);
-                flash(Component.translatable("rewatch.voice.lip_synced", n, who.name));
-            } catch (Exception ex) {
-                flash(Component.translatable("rewatch.voice.import_failed", String.valueOf(ex.getMessage())));
-            }
-            rebuild();
-        }, "rewatch.voice.lip_sync.tip");
         y += ROW + 4;
+        y = buildLipSyncRows(v, x, y, w);
         fields.add(new NumberField(x, y, half, "rewatch.voice.gain", labelWidth("rewatch.voice.gain"), () -> v.gain, val -> {
             editor.beginEdit("Voice volume");
             v.gain = Math.max(0, Math.min(2, val));
@@ -1558,10 +1583,80 @@ public final class EditorScreen extends Screen {
     private void setSpeaker(com.wendify.rewatch.timeline.VoiceLine v, int actorId) {
         if (v.actorId != actorId) {
             editor.beginEdit("Voice speaker");
+            com.wendify.rewatch.timeline.Actor old = v.speaker(editor.timeline());
             v.actorId = actorId;
+            // A synced line takes its mouth keys to the new speaker.
+            if (v.lipSynced) {
+                if (old != null) {
+                    editor.clearLineMouth(v, old);
+                }
+                if (actorId >= 0) {
+                    editor.lipSyncLine(v, false);
+                }
+            }
             editor.changed();
         }
         rebuild();
+    }
+
+    /** The voice panel's Lip sync section: run it, and its settings (a synced line redoes its keys as they change). */
+    private int buildLipSyncRows(com.wendify.rewatch.timeline.VoiceLine v, int x, int y, int w) {
+        if (!section("lip_sync", "rewatch.voice.section.lip", x, y, w)) {
+            return y + SECTION_CLOSED;
+        }
+        y += SECTION_OPEN;
+        small(v.lipSynced ? "rewatch.voice.resync" : "rewatch.voice.lip_sync", x, y, w, b -> {
+            if (v.speaker(editor.timeline()) == null) {
+                flash(Component.translatable("rewatch.voice.need_speaker"));
+                return;
+            }
+            int n = editor.lipSyncLine(v, true);
+            if (n < 0) {
+                flash(Component.translatable("rewatch.voice.unreadable"));
+            } else {
+                editor.changed();
+                flash(Component.translatable("rewatch.voice.lip_synced", n, v.speaker(editor.timeline()).name));
+            }
+            rebuild();
+        }, "rewatch.voice.lip_sync.tip");
+        y += ROW + 3;
+        y = lipSlider(v, x, y, w, "rewatch.voice.lip.sensitivity", 0, 1, 0.05, v.lipSensitivity, 0.5,
+                val -> String.format(Locale.ROOT, "%d%%", Math.round(val * 100)), val -> v.lipSensitivity = val);
+        y = lipSlider(v, x, y, w, "rewatch.voice.lip.open", 0.02, 0.5, 0.01, v.lipOpen, 0.12,
+                val -> String.format(Locale.ROOT, "%d%%", Math.round(val * 100)), val -> v.lipOpen = val);
+        y = lipSlider(v, x, y, w, "rewatch.voice.lip.round", 0, 1, 0.05, v.lipRound, 0.5,
+                val -> String.format(Locale.ROOT, "%d%%", Math.round(val * 100)), val -> v.lipRound = val);
+        y = lipSlider(v, x, y, w, "rewatch.voice.lip.hold", 0, 300, 10, v.lipHoldMs, 60,
+                val -> String.format(Locale.ROOT, "%d ms", Math.round(val)), val -> v.lipHoldMs = (int) Math.round(val));
+        Toggle filter = new Toggle(x, y, Component.translatable("rewatch.voice.lip.filter"), v.voiceFilter, on -> {
+            editor.beginEdit("Voice filter");
+            v.voiceFilter = on;
+            if (v.lipSynced) {
+                editor.lipSyncLine(v, false);
+            }
+            editor.changed();
+            rebuild();
+        });
+        filter.setTooltip(tip("rewatch.voice.lip.filter.tip", null));
+        addRenderableWidget(filter);
+        y += 18;
+        return y;
+    }
+
+    private int lipSlider(com.wendify.rewatch.timeline.VoiceLine v, int x, int y, int w, String key, double min,
+                          double max, double step, double value, double def, java.util.function.DoubleFunction<String> fmt,
+                          java.util.function.DoubleConsumer set) {
+        com.wendify.rewatch.client.ui.StudioSlider sl = new com.wendify.rewatch.client.ui.StudioSlider(x, y, w, ROW,
+                Component.translatable(key), min, max, step, value, def, fmt, val -> {
+            set.accept(val);
+            if (v.lipSynced) {
+                editor.lipSyncLine(v, false);
+            }
+            editor.changed();
+        }).onStart(() -> editor.beginEdit("Lip sync settings")).fill(0xFF8A4A5C);
+        sl.setTooltip(tip(key + ".tip", null));
+        addRenderableWidget(sl);
+        return y + ROW + 2;
     }
 
     // ------------------------------------------------------------------ mouth
