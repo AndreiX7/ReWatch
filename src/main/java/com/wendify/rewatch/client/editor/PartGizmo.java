@@ -88,6 +88,8 @@ public final class PartGizmo {
 
     /** The posable part of e under the screen point (fractions 0..1 of the window), nearest to the camera; null if none. */
     @Nullable
+    private static final float PAD = 0.5F;
+
     public static String partAt(Entity e, double fx, double fy) {
         if (e == null || !haveView || !ray(fx, fy, W)) {
             return null;
@@ -106,8 +108,9 @@ public final class PartGizmo {
             float ox = V.x, oy = V.y, oz = V.z;
             INV.transformDirection(V.set(W));
             for (ModelPart.Cube c : s.cubes) {
-                double t = GizmoMath.rayBox(ox, oy, oz, V.x, V.y, V.z, c.minX, c.minY, c.minZ, c.maxX, c.maxY,
-                        c.maxZ);
+                // Padded half a model pixel, so flat boxes (the dragon's wing membranes) can be hit too.
+                double t = GizmoMath.rayBox(ox, oy, oz, V.x, V.y, V.z, c.minX - PAD, c.minY - PAD, c.minZ - PAD,
+                        c.maxX + PAD, c.maxY + PAD, c.maxZ + PAD);
                 if (t != GizmoMath.MISS && t < bestT) {
                     bestT = t;
                     best = entry.getKey();
@@ -132,6 +135,10 @@ public final class PartGizmo {
         for (int axis = 0; axis < 3; axis++) {
             ringFrame(s, axis, M);
             projectRing(M, axis, radius, gw, gh);
+            if (edgeOn()) {
+                // Seen edge-on a ring is a line across the part: it would steal clicks, and turning it jumps.
+                continue;
+            }
             for (int i = 0; i < RING_SEGMENTS; i++) {
                 if (!SOK[i] || !SOK[i + 1]) {
                     continue;
@@ -357,6 +364,28 @@ public final class PartGizmo {
             size = Math.max(size, Math.abs(c.maxZ - c.minZ) * Math.abs(s.zScale));
         }
         return GizmoMath.ringRadius(size / 16, RING_MIN);
+    }
+
+    /** Whether the ring just projected looks like a thin line (its area under a quarter of a circle as wide). */
+    private static boolean edgeOn() {
+        double cx = 0, cy = 0;
+        int n = 0;
+        for (int i = 0; i < RING_SEGMENTS; i++) {
+            if (!SOK[i]) {
+                return false;
+            }
+            cx += SX[i];
+            cy += SY[i];
+            n++;
+        }
+        cx /= n;
+        cy /= n;
+        double area = 0, r2 = 0;
+        for (int i = 0; i < RING_SEGMENTS; i++) {
+            area += SX[i] * SY[i + 1] - SX[i + 1] * SY[i];
+            r2 = Math.max(r2, (SX[i] - cx) * (SX[i] - cx) + (SY[i] - cy) * (SY[i] - cy));
+        }
+        return r2 > 0 && Math.abs(area) / 2 < 0.25 * Math.PI * r2;
     }
 
     /** The ring's points on screen, in GUI pixels, into SX/SY (SOK false where a point is behind the camera). */

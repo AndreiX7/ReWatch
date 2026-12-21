@@ -178,6 +178,7 @@ public final class EditorScreen extends Screen {
         }
         contentMark = -1;
         builtForPoseTime = -1;
+        builtWithoutEntity = false;
         clearWidgets();
         fields.clear();
         groups.clear();
@@ -1221,6 +1222,7 @@ public final class EditorScreen extends Screen {
             return;
         }
         Entity e = actorEntity(a);
+        builtWithoutEntity |= e == null;
         faintLabels.add(new Label(x, y, e == null ? Component.translatable("rewatch.actor.not_here")
                 : Component.translatable("rewatch.actor.kind." + a.kind.id())));
         y += 12;
@@ -1273,7 +1275,7 @@ public final class EditorScreen extends Screen {
         }
         editor.stopPreview();
         float yaw = e instanceof net.minecraft.world.entity.LivingEntity l ? l.yBodyRot : e.getYRot();
-        double dist = 1.6 + Math.max(e.getBbHeight() * 1.1, e.getBbWidth() * 1.3);
+        double dist = 1.6 + Math.max(e.getBbHeight() * 1.1, e.getBbWidth() * 0.8);
         double rad = Math.toRadians(yaw);
         // In front of it (the way it faces), a little above, looking back at its middle.
         double cx = e.getX() - Math.sin(rad) * dist, cz = e.getZ() + Math.cos(rad) * dist;
@@ -2220,6 +2222,7 @@ public final class EditorScreen extends Screen {
         }
         y += SECTION_OPEN;
         if (parts.isEmpty()) {
+            builtWithoutEntity |= e == null;
             faintLabels.add(new Label(x, y, Component.translatable(e == null ? "rewatch.actor.not_here" : "rewatch.actor.no_parts")));
             return y + 14;
         }
@@ -2336,6 +2339,8 @@ public final class EditorScreen extends Screen {
     private TrackKey<Pose> pendingPoseSelect;
     /** The playhead time the simple posing controls were built for (they show the pose there), or -1 when not shown. */
     private long builtForPoseTime = -1;
+    /** The actor panel was built while its entity was missing (a new puppet spawns a moment later): rebuild when it shows. */
+    private boolean builtWithoutEntity;
 
     /** The pose an actor has at the playhead (from its keys), or null where it is left as recorded. */
     @Nullable
@@ -2421,6 +2426,7 @@ public final class EditorScreen extends Screen {
         builtForPoseTime = Math.round(session.timeMs());
         Entity e = actorEntity(a);
         if (e == null) {
+            builtWithoutEntity = true;
             faintLabels.add(new Label(x, y, Component.translatable("rewatch.actor.not_here")));
             return y + 12;
         }
@@ -3174,6 +3180,14 @@ public final class EditorScreen extends Screen {
             tickScout();
         }
         ActorEvents.ensure(session);
+        if (builtWithoutEntity && contextMenu == null && !minecraft.mouseHandler.isLeftPressed()) {
+            com.wendify.rewatch.timeline.Actor sa = editor.selectedActor();
+            if (sa == null) {
+                builtWithoutEntity = false;
+            } else if (actorEntity(sa) != null) {
+                rebuild();
+            }
+        }
         if (builtForPoseTime >= 0 && session.isPaused() && !session.isSeeking() && contextMenu == null
                 && !minecraft.mouseHandler.isLeftPressed() && Math.round(session.timeMs()) != builtForPoseTime) {
             rebuild();
