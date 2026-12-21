@@ -290,6 +290,9 @@ public final class PuppetDirector {
         if (e instanceof LivingEntity living) {
             walk(p, living, keys, replayMs, spec.walkFromPath() && at != null);
         }
+        if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
+            DragonPuppetDriver.drive(dragon, keys, replayMs, renderPartial(e));
+        }
     }
 
     private static void place(Entity e, Xform at) {
@@ -297,8 +300,10 @@ public final class PuppetDirector {
         e.xo = e.xOld = at.x();
         e.yo = e.yOld = at.y();
         e.zo = e.zOld = at.z();
-        e.setYRot(at.yaw());
-        e.yRotO = at.yaw();
+        // A dragon's body faces away from its yaw.
+        float yaw = e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon ? DragonPuppetDriver.entityYaw(at.yaw()) : at.yaw();
+        e.setYRot(yaw);
+        e.yRotO = yaw;
         e.setXRot(at.pitch());
         e.xRotO = at.pitch();
         if (e instanceof LivingEntity living) {

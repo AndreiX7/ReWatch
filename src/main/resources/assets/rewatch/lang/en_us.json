@@ -602,5 +602,8 @@
   "rewatch.event.explosion": "Explosion",
   "rewatch.event.swing": "Swing",
   "rewatch.event.click": "Click: go there and pick a clip",
-  "rewatch.puppet.skin.pick_title": "Copy whose skin"
+  "rewatch.puppet.skin.pick_title": "Copy whose skin",
+  "rewatch.actor.chain.neck": "Bend the whole neck like this",
+  "rewatch.actor.chain.tail": "Bend the whole tail like this",
+  "rewatch.actor.chain.tip": "Spread this turn along every segment so the chain curves smoothly"
 }

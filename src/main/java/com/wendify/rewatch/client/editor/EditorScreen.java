@@ -1109,7 +1109,7 @@ public final class EditorScreen extends Screen {
         }
         editor.stopPreview();
         float yaw = e instanceof net.minecraft.world.entity.LivingEntity l ? l.yBodyRot : e.getYRot();
-        double dist = 1.6 + e.getBbHeight() * 1.1;
+        double dist = 1.6 + Math.max(e.getBbHeight() * 1.1, e.getBbWidth() * 1.3);
         double rad = Math.toRadians(yaw);
         // In front of it (the way it faces), a little above, looking back at its middle.
         double cx = e.getX() - Math.sin(rad) * dist, cz = e.getZ() + Math.cos(rad) * dist;
@@ -1945,6 +1945,28 @@ public final class EditorScreen extends Screen {
             rebuild();
         }), "rewatch.actor.part_next.tip", null);
         y += ROW + 4;
+        // A dragon's neck and tail are chains: bend every segment so the chain curves to this segment's turn.
+        java.util.regex.Matcher chain = java.util.regex.Pattern.compile("(neck|tail)_(\\d+)").matcher(bone);
+        if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon && chain.matches() && cur != null) {
+            String prefix = chain.group(1);
+            int count = prefix.equals("neck") ? com.wendify.rewatch.actor.DragonRig.NECK : com.wendify.rewatch.actor.DragonRig.TAIL;
+            small("rewatch.actor.chain." + prefix, x, y, w, b -> {
+                // This segment's turn, scaled to the whole chain's end.
+                double scale = (double) count / Integer.parseInt(chain.group(2));
+                Pose.Bone total = new Pose.Bone(cur.x() * scale, cur.y() * scale, cur.z() * scale, cur.mode(), cur.weight());
+                java.util.Map<String, Pose.Bone> spread = com.wendify.rewatch.actor.DragonRig.spreadChain(prefix, count, total);
+                editPose(k, "Bend " + prefix, p -> {
+                    Pose out = p;
+                    for (java.util.Map.Entry<String, Pose.Bone> en : spread.entrySet()) {
+                        out = out.withBone(en.getKey(), en.getValue());
+                    }
+                    return out;
+                });
+                rebuild();
+            }, "rewatch.actor.chain.tip");
+            y += ROW + 2;
+        }
+
         int third = (w - 4) / 3, half = (w - 2) / 2;
         String[] axes = {"X", "Y", "Z"};
         for (int i = 0; i < 3; i++) {
