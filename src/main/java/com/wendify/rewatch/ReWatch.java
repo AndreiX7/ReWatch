@@ -27,6 +27,7 @@ public final class ReWatch {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         modBus.addListener(Keybinds::register);
         modBus.addListener(ClientEvents::registerLayers);
+        modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.AddLayers.class, com.wendify.rewatch.actor.MouthLayer::addLayers);
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterShadersEvent event) -> {
             try {
                 com.wendify.rewatch.render.DepthOfField.registerShader(event);

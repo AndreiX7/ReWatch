@@ -20,6 +20,8 @@
   "key.rewatch.replay_marker": "Replay: add marker",
   "key.rewatch.spectate": "Replay: look through entity",
   "key.rewatch.export": "Replay: export video",
+  "key.rewatch.debug_pose": "Debug: fall flat (entity in view)",
+  "key.rewatch.debug_mouth": "Debug: talking mouth (entity in view)",
   "rewatch.toast.cannot_record": "Cannot record",
   "rewatch.toast.cannot_record.no_config": "Join the world again to record it from the start",
   "rewatch.toast.cannot_record.disk": "Could not write the recording file",
