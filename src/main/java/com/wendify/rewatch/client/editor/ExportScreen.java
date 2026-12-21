@@ -13,6 +13,8 @@ import com.wendify.rewatch.format.RecordingFiles;
 import com.wendify.rewatch.render.ExportJob;
 import com.wendify.rewatch.render.ExportSettings;
 import com.wendify.rewatch.render.FfmpegLocator;
+import com.wendify.rewatch.render.QueueRunner;
+import com.wendify.rewatch.render.RenderQueue;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.Timeline;
 import java.nio.file.Files;
@@ -73,11 +75,14 @@ public final class ExportScreen extends Screen {
     private int panelX, panelY, panelW, panelH;
     @Nullable
     private String fileName;
+    /** Exports to render one after another with these settings; saved beside the recording. */
+    private final RenderQueue queue;
 
     public ExportScreen(@Nullable Screen parent) {
         super(Component.translatable("rewatch.export.title"));
         this.parent = parent;
         this.editor = EditorState.get();
+        this.queue = QueueRunner.load(editor.session().file());
         checkFfmpeg();
     }
 
@@ -137,7 +142,7 @@ public final class ExportScreen extends Screen {
     }
 
     private int fileHeight() {
-        return CARD_HEAD + ROW + 2 * PAD + (ffmpegMissing() ? ROW + GAP : 0);
+        return CARD_HEAD + ROW + 2 * PAD + (ffmpegMissing() ? ROW + GAP : 0) + ROW + GAP;
     }
 
     /** What motion blur or 360° costs, shown under the blur settings. */
@@ -438,6 +443,16 @@ public final class ExportScreen extends Screen {
         })), "rewatch.export.open_folder");
         y += ROW + GAP;
 
+        // The render queue: add this tab and range, or open the list.
+        int half = (w - 4) / 2;
+        StudioButton add = tip(addRenderableWidget(new StudioButton(x, y, half, ROW, Component.translatable("rewatch.export.queue.add"),
+                "plus", StudioButton.Style.NORMAL, b -> addToQueue())), "rewatch.export.queue.add.tip");
+        add.active = lengthSeconds() > 0 && !QueueRunner.isRunning();
+        tip(addRenderableWidget(new StudioButton(x + half + 4, y, w - half - 4, ROW,
+                Component.translatable("rewatch.export.queue.open", queue.size()), "list", StudioButton.Style.NORMAL,
+                b -> minecraft.setScreen(new RenderQueueScreen(this, queue)))), "rewatch.export.queue.open.tip");
+        y += ROW + GAP;
+
         if (ffmpegMissing()) {
             int third = (w - 8) / 3;
             tip(addRenderableWidget(new StudioButton(x, y, third, ROW, Component.translatable("rewatch.export.ffmpeg.get"), null,
@@ -597,12 +612,75 @@ public final class ExportScreen extends Screen {
     }
 
     private String defaultName() {
-        String rec = editor.session().file().getFileName().toString();
-        rec = rec.endsWith(RecordingFiles.EXTENSION) ? rec.substring(0, rec.length() - RecordingFiles.EXTENSION.length()) : rec;
-        return rec + " - " + editor.timeline().name;
+        return defaultName(editor.timeline());
     }
 
-    private static Path exportsFolder() {
+    /** The file name an export of a tab gets unless another is typed: recording name, then tab name. */
+    String defaultName(Timeline t) {
+        return recordingName() + " - " + t.name;
+    }
+
+    private String recordingName() {
+        String rec = editor.session().file().getFileName().toString();
+        return rec.endsWith(RecordingFiles.EXTENSION) ? rec.substring(0, rec.length() - RecordingFiles.EXTENSION.length()) : rec;
+    }
+
+    // ------------------------------------------------------------------ render queue
+
+    /** Queues the active tab with its range, under the name in the file box. */
+    private void addToQueue() {
+        Timeline t = editor.timeline();
+        long[] range = ExportJob.range(t, editor.session().durationMs());
+        if (range[1] <= range[0]) {
+            return;
+        }
+        String name = nameBox.getValue().isBlank() ? defaultName() : nameBox.getValue().trim();
+        queue.add(new RenderQueue.Job(name, t.name, editor.activeIndex(), range[0], range[1]));
+        saveQueue();
+        fileName = null;
+        status = Component.translatable("rewatch.export.queue.added", name, queue.size());
+        rebuildWidgets();
+    }
+
+    void saveQueue() {
+        QueueRunner.save(editor.session().file(), queue);
+    }
+
+    EditorState editor() {
+        return editor;
+    }
+
+    /** Whether the queue can start now: jobs in it, and an encoder that can run (FFmpeg found unless PNG frames). */
+    boolean canRenderQueue() {
+        return !queue.isEmpty() && !QueueRunner.isRunning() && !ExportJob.isRunning()
+                && (resolvedEncoder() == ExportSettings.Encoder.PNG || ffmpeg != null);
+    }
+
+    /** A short line of the shared video settings, for the queue window. */
+    String settingsSummary() {
+        return settings.width + "×" + settings.height + " · " + settings.fps + " fps · " + settings.quality.label + " · "
+                + (available == null ? "…" : shortName(resolvedEncoder()));
+    }
+
+    /** Renders every queued job with the settings on this screen. */
+    void startQueue() {
+        parseSize();
+        settings.sanitize();
+        settings.save();
+        try {
+            Path dir = exportsFolder();
+            Files.createDirectories(dir);
+            QueueRunner.start(queue, settings, resolvedEncoder(), ffmpeg, dir, recordingName());
+        } catch (Exception e) {
+            ReWatch.LOGGER.error("Could not start the render queue", e);
+            status = Component.translatable("rewatch.export.failed", String.valueOf(e.getMessage())).withStyle(ChatFormatting.RED);
+            if (minecraft.screen != this) {
+                minecraft.setScreen(this);
+            }
+        }
+    }
+
+    static Path exportsFolder() {
         return net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("rewatch").resolve("exports");
     }
 

@@ -29,6 +29,8 @@ public final class RecordingFiles {
     public static final String PACKETS = "packets.z";
     public static final String THUMBNAIL = "thumb.png";
     public static final String TIMELINE_SUFFIX = ".timeline.json";
+    /** The recording's render queue (see render/RenderQueue), beside its timeline file. */
+    public static final String QUEUE_SUFFIX = ".queue.json";
 
     private RecordingFiles() {
     }
@@ -73,6 +75,10 @@ public final class RecordingFiles {
 
     public static Path timelineFile(Path rwr) {
         return rwr.resolveSibling(baseName(rwr) + TIMELINE_SUFFIX);
+    }
+
+    public static Path queueFile(Path rwr) {
+        return rwr.resolveSibling(baseName(rwr) + QUEUE_SUFFIX);
     }
 
     /** Zips a recording folder into its final file and deletes the folder. */
@@ -217,6 +223,10 @@ public final class RecordingFiles {
         if (Files.exists(timeline)) {
             Files.move(timeline, timelineFile(target));
         }
+        Path queue = queueFile(rwr);
+        if (Files.exists(queue)) {
+            Files.move(queue, queueFile(target));
+        }
         return target;
     }
 
@@ -228,6 +238,10 @@ public final class RecordingFiles {
         RecordingWriter.moveReplacing(rwr, trash.resolve(rwr.getFileName()));
         if (Files.exists(timeline)) {
             RecordingWriter.moveReplacing(timeline, trash.resolve(timeline.getFileName()));
+        }
+        Path queue = queueFile(rwr);
+        if (Files.exists(queue)) {
+            RecordingWriter.moveReplacing(queue, trash.resolve(queue.getFileName()));
         }
     }
 
