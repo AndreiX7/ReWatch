@@ -56,6 +56,15 @@ public final class ExportJob {
 
     private enum Phase { SEEKING, WARMUP, RENDERING }
 
+    /** How an export ended, for whoever started it (the render queue). */
+    public enum Outcome { DONE, FAILED, CANCELLED }
+
+    /** Told once, on the main thread, when an export has completely ended (the file is closed or given up). */
+    @FunctionalInterface
+    public interface Listener {
+        void ended(Outcome outcome, @Nullable Path output, @Nullable String message);
+    }
+
     private static final double TICK_MS = 50.0;
     private static final long WARMUP_TIMEOUT_MS = 20_000;
     private static final long FRAME_SETTLE_TIMEOUT_MS = 3_000;
@@ -129,9 +138,18 @@ public final class ExportJob {
     private final boolean savedHideGui;
     private final int savedFramerate;
     private final boolean savedVsync;
+    /** Who to tell when it ends; with one, the editor is not reopened (the listener decides what comes next). */
+    @Nullable
+    private final Listener listener;
+    /** Shown beside the progress bar, such as "Job 2 of 4"; null for a single export. */
+    @Nullable
+    private final String label;
 
-    private ExportJob(ExportSettings settings, ExportSettings.Encoder encoder, Path output, Path ffmpeg) throws IOException {
+    private ExportJob(ExportSettings settings, ExportSettings.Encoder encoder, Path output, Path ffmpeg, @Nullable String label,
+            @Nullable Listener listener) throws IOException {
         this.settings = settings;
+        this.label = label;
+        this.listener = listener;
         this.encoder = encoder;
         this.session = ReplaySession.current();
         EditorState editor = EditorState.get();
@@ -194,6 +212,15 @@ public final class ExportJob {
     /** Starts an export of the editor's active timeline. Throws if it cannot start (FFmpeg missing or failing). */
     public static void start(ExportSettings settings, ExportSettings.Encoder encoder, Path output, @Nullable Path ffmpeg)
             throws IOException {
+        start(settings, encoder, output, ffmpeg, null, null);
+    }
+
+    /**
+     * Starts an export of the editor's active timeline and tells the listener when it has ended. With a listener the
+     * editor is not reopened afterwards. Throws if it cannot start; the listener is then not told.
+     */
+    public static void start(ExportSettings settings, ExportSettings.Encoder encoder, Path output, @Nullable Path ffmpeg,
+            @Nullable String label, @Nullable Listener listener) throws IOException {
         if (running != null) {
             throw new IllegalStateException("An export is already running");
         }
@@ -204,7 +231,7 @@ public final class ExportJob {
         if (session == null || !session.isLoaded()) {
             throw new IllegalStateException("No replay is open");
         }
-        ExportJob job = new ExportJob(settings, encoder, output, ffmpeg);
+        ExportJob job = new ExportJob(settings, encoder, output, ffmpeg, label, listener);
         job.begin();
         running = job;
     }
@@ -620,6 +647,9 @@ public final class ExportJob {
         Component hint = Component.translatable("rewatch.export.progress.cancel");
         g.drawString(mc.font, hint, bx + bw - mc.font.width(hint), by - 11, Theme.TEXT_FAINT, false);
         g.drawString(mc.font, output.getFileName().toString(), bx, by + 7, Theme.TEXT_DIM, false);
+        if (label != null) {
+            g.drawString(mc.font, label, bx + bw - mc.font.width(label), by + 7, Theme.ACCENT, false);
+        }
         g.flush();
         modelView.popMatrix();
         RenderSystem.applyModelViewMatrix();
@@ -710,6 +740,7 @@ public final class ExportJob {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
                 ReWatch.LOGGER.error("Export failed while finishing", cause);
                 report(false, Component.translatable("rewatch.export.failed", String.valueOf(cause.getMessage())));
+                tell(Outcome.FAILED, null, String.valueOf(cause.getMessage()));
                 return;
             }
             ReWatch.LOGGER.info("Exported {} frames to {} in {}", totalFrames, path, formatDuration(took));
@@ -726,7 +757,9 @@ public final class ExportJob {
                         .withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_FILE, path.toAbsolutePath().getParent().toString())));
                 mc.player.displayClientMessage(Component.translatable("rewatch.export.saved", link, formatDuration(took), folder), false);
             }
-            if (ReplaySession.isActive() && mc.screen == null) {
+            if (listener != null) {
+                tell(Outcome.DONE, path, null);
+            } else if (ReplaySession.isActive() && mc.screen == null) {
                 mc.setScreen(new EditorScreen());
             }
         }));
@@ -766,7 +799,9 @@ public final class ExportJob {
         sink.abort();
         ReWatch.LOGGER.info("Export cancelled at frame {} of {}", frameIndex, totalFrames);
         report(false, Component.translatable("rewatch.export.cancelled"));
-        if (ReplaySession.isActive()) {
+        if (listener != null) {
+            tell(Outcome.CANCELLED, null, null);
+        } else if (ReplaySession.isActive()) {
             mc.setScreen(new EditorScreen());
         }
     }
@@ -778,9 +813,26 @@ public final class ExportJob {
         sink.abort();
         ReWatch.LOGGER.error("Export failed at frame {}: {}", frameIndex, message);
         report(false, Component.translatable("rewatch.export.failed", message));
-        if (ReplaySession.isActive()) {
+        if (listener != null) {
+            tell(Outcome.FAILED, null, message);
+        } else if (ReplaySession.isActive()) {
             mc.setScreen(new EditorScreen());
         }
+    }
+
+    /** Tells the listener how the export ended, on a later pass of the main loop (not from inside a frame). */
+    private void tell(Outcome outcome, @Nullable Path path, @Nullable String message) {
+        Listener l = listener;
+        if (l == null) {
+            return;
+        }
+        mc.tell(() -> {
+            try {
+                l.ended(outcome, path, message);
+            } catch (Throwable t) {
+                ReWatch.LOGGER.error("The export listener failed", t);
+            }
+        });
     }
 
     private void report(boolean ok, Component message) {

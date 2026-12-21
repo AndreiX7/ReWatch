@@ -146,6 +146,21 @@ public final class EditorState {
         }
     }
 
+    // ------------------------------------------------------------------ render queue (see render/QueueRunner)
+
+    /**
+     * Makes another tab the active one while the render queue exports it, without clearing undo or the selection and
+     * without marking the project changed: the queue switches back to the user's tab when it ends.
+     */
+    public void showForExport(int index) {
+        if (index >= 0 && index < timelines.size()) {
+            active = index;
+            evaluator = new PathEvaluator(timeline());
+        }
+    }
+
+    // ------------------------------------------------------------------
+
     public void newTimeline(String name) {
         Timeline t = new Timeline();
         t.name = name;
