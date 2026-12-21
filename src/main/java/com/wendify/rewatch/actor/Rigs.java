@@ -121,6 +121,11 @@ public final class Rigs {
         return model == null ? List.of() : rig(model).names;
     }
 
+    /** The model's posable parts by bone name, in display order (empty for models with no rig). Do not modify. */
+    public static Map<String, ModelPart> parts(EntityModel<?> model) {
+        return model == null ? Map.of() : rig(model).parts;
+    }
+
     /** Whether humanoid limb clips apply: the model has head, body, both arms and both legs. */
     public static boolean biped(EntityModel<?> model) {
         return model != null && rig(model).biped;

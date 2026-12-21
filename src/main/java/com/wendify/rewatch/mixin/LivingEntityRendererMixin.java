@@ -54,11 +54,17 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         if (!DebugActors.isEmpty()) {
             DebugActors.applyParts(entity, model);
         }
+        if (com.wendify.rewatch.client.editor.PartCapture.wants(entity)) {
+            com.wendify.rewatch.client.editor.PartCapture.beginLiving(entity, model);
+        }
     }
 
     @Inject(method = RENDER, at = @At("TAIL"))
     private void rewatch$restore(T entity, float yaw, float partialTick, PoseStack poseStack, MultiBufferSource buffer,
             int light, CallbackInfo ci) {
+        if (com.wendify.rewatch.client.editor.PartCapture.active) {
+            com.wendify.rewatch.client.editor.PartCapture.end();
+        }
         DebugActors.restoreParts();
         com.wendify.rewatch.actor.Rigs.restore();
         ActorDirector.endLiving(entity);

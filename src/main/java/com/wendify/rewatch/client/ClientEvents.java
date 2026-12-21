@@ -540,6 +540,12 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
+        // The part posing gizmo records the posed actor's parts while entities draw.
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+            com.wendify.rewatch.client.editor.PartCapture.beginLevel();
+        } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            com.wendify.rewatch.client.editor.PartCapture.endEntities();
+        }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS && ReplaySession.isActive()
                 && !ExportJob.isRunning()) {
             PathRenderer.render(event);
@@ -547,6 +553,8 @@ public final class ClientEvents {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL && ReplaySession.isActive()) {
             com.wendify.rewatch.render.DepthOfField.afterLevel(event);
             ColorGrade.afterLevel(event);
+            // After the blur and grade, so the gizmo stays sharp and true to colour.
+            com.wendify.rewatch.client.editor.PartGizmo.afterLevel(event, !ExportJob.isRunning());
         }
     }
 

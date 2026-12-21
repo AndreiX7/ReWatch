@@ -14,6 +14,8 @@
     "FogRendererMixin",
     "KeptArrowHitMixin",
     "LivingEntityRendererMixin",
+    "ModelPartAccessor",
+    "ModelPartMixin",
     "LocalPlayerSoundMixin",
     "MinecraftBlitMixin",
     "OwnSoundsMixin",

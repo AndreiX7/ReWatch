@@ -20,6 +20,7 @@ public final class ReWatchConfig {
     public static final ModConfigSpec.BooleanValue DOF_PREVIEW;
     public static final ModConfigSpec.BooleanValue GRADE_PREVIEW;
     public static final ModConfigSpec.ConfigValue<String> FOLDED_SECTIONS;
+    public static final ModConfigSpec.BooleanValue ADVANCED_POSING;
     public static final ModConfigSpec.DoubleValue EXPORT_MS_PER_MEGAPIXEL;
 
     static {
@@ -51,6 +52,8 @@ public final class ReWatchConfig {
                 .define("gradePreview", true);
         FOLDED_SECTIONS = b.comment("Editor panel sections that are folded (comma-separated ids).")
                 .define("foldedSections", "");
+        ADVANCED_POSING = b.comment("Show the advanced posing controls (easing, replace / add, amount, degrees, pin) instead of the simple ones.")
+                .define("advancedPosing", false);
         FIRST_RUN_TIPS = b.comment("Show the quick tips the first time the editor opens.")
                 .define("firstRunTips", true);
         b.pop();

@@ -173,6 +173,11 @@ public final class EditorScreen extends Screen {
     }
 
     private void rebuild() {
+        if (!selectionKey().equals(builtForSelection)) {
+            inspectorScroll = 0;
+        }
+        contentMark = -1;
+        builtForPoseTime = -1;
         clearWidgets();
         fields.clear();
         groups.clear();
@@ -213,9 +218,164 @@ public final class EditorScreen extends Screen {
         } else if (lensPanel) {
             buildLensInspector();
         }
+        if (clipInspector()) {
+            return;
+        }
         for (NumberField f : fields) {
             addRenderableWidget(f.box);
         }
+    }
+
+    // ------------------------------------------------------------------ inspector scrolling
+
+    /** How far the inspector's content is scrolled up, and the most it can be. */
+    private int inspectorScroll, inspectorMaxScroll;
+    /** Sizes of the widget lists when the inspector's content began (its first {@link #contentTop()}); -1 before. */
+    private int contentMark = -1, fieldsMark, labelsMark, faintMark, dividersMark;
+
+    /** The top of the inspector's scrolling area. */
+    private int contentBase() {
+        return TOP_H + 4 + BAR_H + 5;
+    }
+
+    private int contentBottom() {
+        return height - 8;
+    }
+
+    /**
+     * Fits the inspector's content to its area: works out how far it can scroll, and drops what is scrolled out of
+     * view. Returns true when it rebuilt instead (the scroll was past the end).
+     */
+    private boolean clipInspector() {
+        if (contentMark < 0) {
+            inspectorMaxScroll = 0;
+            return false;
+        }
+        int top = contentBase(), bottom = contentBottom();
+        int end = top;
+        List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids = new ArrayList<>(children());
+        for (int i = contentMark; i < kids.size(); i++) {
+            if (kids.get(i) instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+                end = Math.max(end, w.getY() + w.getHeight());
+            }
+        }
+        for (int i = fieldsMark; i < fields.size(); i++) {
+            end = Math.max(end, fields.get(i).box.getY() + fields.get(i).box.getHeight());
+        }
+        for (int i = faintMark; i < faintLabels.size(); i++) {
+            end = Math.max(end, faintLabels.get(i).y() + 9);
+        }
+        for (int i = labelsMark; i < labels.size(); i++) {
+            end = Math.max(end, labels.get(i).y() + 9);
+        }
+        int full = end + inspectorScroll - top;
+        inspectorMaxScroll = Math.max(0, full - (bottom - top) + 4);
+        if (inspectorScroll > inspectorMaxScroll) {
+            inspectorScroll = inspectorMaxScroll;
+            rebuild();
+            return true;
+        }
+        if (inspectorScroll == 0 && inspectorMaxScroll == 0) {
+            return false;
+        }
+        // Rows cut by the top slide under the title bar (drawn again over them); rows cut by the bottom are left out.
+        for (int i = contentMark; i < kids.size(); i++) {
+            if (kids.get(i) instanceof net.minecraft.client.gui.components.AbstractWidget w
+                    && (w.getY() + w.getHeight() <= top || w.getY() < TOP_H + 5 || w.getY() + w.getHeight() > bottom)) {
+                removeWidget(w);
+            }
+        }
+        cut(fields, fieldsMark, f -> f.box.getY() + f.box.getHeight() <= top || f.box.getY() + f.box.getHeight() > bottom);
+        cut(faintLabels, faintMark, l -> l.y() + 9 <= top || l.y() + 9 > bottom);
+        cut(labels, labelsMark, l -> l.y() + 9 <= top || l.y() + 9 > bottom);
+        cut(dividers, dividersMark, d -> d[1] < top || d[1] > bottom);
+        if (curveX != Integer.MIN_VALUE && (curveY < top || curveY + CURVE_H > bottom)) {
+            curveX = Integer.MIN_VALUE;
+        }
+        return false;
+    }
+
+    private static <T> void cut(List<T> list, int from, java.util.function.Predicate<T> out) {
+        for (int i = list.size() - 1; i >= from; i--) {
+            if (out.test(list.get(i))) {
+                list.remove(i);
+            }
+        }
+    }
+
+    private boolean scrollInspector(double mx, double my, double amount) {
+        if (!inspectorVisible() || inspectorMaxScroll <= 0 || mx < inspectorX() || my < contentBase()) {
+            return false;
+        }
+        int next = Math.max(0, Math.min(inspectorMaxScroll, inspectorScroll - (int) Math.round(amount * 24)));
+        if (next != inspectorScroll) {
+            inspectorScroll = next;
+            rebuild();
+        }
+        return true;
+    }
+
+    /** Draws the inspector's title bar (and its widgets) again, over content scrolled up under it. */
+    private void renderInspectorBarOver(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (!inspectorVisible() || inspectorScroll <= 0 || contentMark < 0) {
+            return;
+        }
+        int ix = inspectorX(), top = TOP_H + 4, base = contentBase();
+        g.fill(ix + 1, top + 1, ix + INSPECTOR_W - 1, base, Theme.PANEL | 0xFF000000);
+        int barBottom = top + BAR_H;
+        g.fill(ix + 1, top + 1, ix + INSPECTOR_W - 1, barBottom, Theme.PANEL_LIGHT);
+        g.fill(ix + 1, barBottom, ix + INSPECTOR_W - 1, barBottom + 1, Theme.PANEL_BORDER);
+        int midY = top + BAR_H / 2;
+        Theme.diamond(g, ix + 9, midY, 3, inspectorTitleColor);
+        int titleRight = Math.min(ix + INSPECTOR_W - 6, inspectorTitleRight);
+        g.drawString(font, font.plainSubstrByWidth(inspectorTitle.getString(), titleRight - (ix + 16)), ix + 16, midY - 4,
+                Theme.TEXT, false);
+        List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids = children();
+        for (int i = 0; i < Math.min(contentMark, kids.size()); i++) {
+            if (kids.get(i) instanceof net.minecraft.client.gui.components.AbstractWidget w && w.getX() >= ix
+                    && w.getY() < base) {
+                w.render(g, mouseX, mouseY, partialTick);
+            }
+        }
+        for (int i = 0; i < Math.min(fieldsMark, fields.size()); i++) {
+            NumberField f = fields.get(i);
+            if (f.box.getX() >= ix && f.box.getY() < base) {
+                f.box.render(g, mouseX, mouseY, partialTick);
+                f.renderLabel(g);
+            }
+        }
+    }
+
+    /** Whether a click lands on the inspector's title strip where only scrolled-away content lies (it is eaten). */
+    private boolean underInspectorBar(double mx, double my) {
+        if (!inspectorVisible() || inspectorScroll <= 0 || contentMark < 0 || mx < inspectorX() || my < TOP_H
+                || my >= contentBase()) {
+            return false;
+        }
+        List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids = children();
+        for (int i = 0; i < Math.min(contentMark, kids.size()); i++) {
+            if (kids.get(i).isMouseOver(mx, my)) {
+                return false;
+            }
+        }
+        for (int i = 0; i < Math.min(fieldsMark, fields.size()); i++) {
+            if (fields.get(i).box.isMouseOver(mx, my)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void renderInspectorScrollBar(GuiGraphics g) {
+        if (!inspectorVisible() || inspectorMaxScroll <= 0) {
+            return;
+        }
+        int top = contentBase(), bottom = contentBottom(), view = bottom - top;
+        int thumb = Math.max(16, view * view / (view + inspectorMaxScroll));
+        int ty = top + (int) Math.round((view - thumb) * (inspectorScroll / (double) inspectorMaxScroll));
+        int x = inspectorX() + INSPECTOR_W - 4;
+        g.fill(x, top, x + 2, bottom, Theme.TRACK);
+        g.fill(x, ty, x + 2, ty + thumb, Theme.TEXT_FAINT);
     }
 
     private static Tooltip tip(@Nullable String key, @Nullable String shortcut) {
@@ -503,9 +663,16 @@ public final class EditorScreen extends Screen {
     /** Where the title text must stop (the time field and icons on the bar start there). */
     private int inspectorTitleRight = Integer.MAX_VALUE;
 
-    /** The first row under the inspector's title bar. */
+    /** The first row under the inspector's title bar (moved up by the scroll); marks where the content starts. */
     private int contentTop() {
-        return TOP_H + 4 + BAR_H + 5;
+        if (contentMark < 0) {
+            contentMark = children().size();
+            fieldsMark = fields.size();
+            labelsMark = labels.size();
+            faintMark = faintLabels.size();
+            dividersMark = dividers.size();
+        }
+        return contentBase() - inspectorScroll;
     }
 
     /**
@@ -1057,11 +1224,6 @@ public final class EditorScreen extends Screen {
         faintLabels.add(new Label(x, y, e == null ? Component.translatable("rewatch.actor.not_here")
                 : Component.translatable("rewatch.actor.kind." + a.kind.id())));
         y += 12;
-        smallIcon("rewatch.actor.add_pose", "plus", x, y, w, b -> {
-            editor.addPoseKeyHere(a);
-            rebuild();
-        }, "rewatch.actor.add_pose.tip");
-        y += ROW + 2;
         smallIcon("rewatch.actor.look_at", "target", x, y, w, b -> lookAt(a), "rewatch.actor.look_at.tip");
         y += ROW + 2;
         if (e != null) {
@@ -1079,6 +1241,7 @@ public final class EditorScreen extends Screen {
         small("rewatch.clip.menu", x, y, w, b -> openClipMenu(a, b.getX(), b.getY() + ROW, null, Math.round(session.timeMs())),
                 "rewatch.clip.menu.tip");
         y += ROW + 4;
+        y = buildEasyPose(a, x, y, w);
         y = buildMouthActorRows(a, x, y, w);
         small(a.visible ? "rewatch.actor.edits_on" : "rewatch.actor.edits_off", x, y, w, b -> {
             editor.beginEdit(a.visible ? "Hide edits" : "Show edits");
@@ -1119,6 +1282,9 @@ public final class EditorScreen extends Screen {
         float camYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float camPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         CameraPose now = session.camera().currentPose();
+        // Aim a little low so the entity sits in the middle of the picture left above the timeline.
+        double half = height / 2.0, shift = (half - (TOP_H + bottomTop()) / 2.0) / half;
+        camPitch += (float) Math.toDegrees(Math.atan(shift * Math.tan(Math.toRadians(now.fov() / 2.0))));
         session.camera().force(new CameraPose(cx, cy, cz, camYaw, camPitch, 0, now.fov()));
         session.camera().release();
     }
@@ -1281,14 +1447,10 @@ public final class EditorScreen extends Screen {
             rebuild();
         }, "rewatch.puppet.move_here.tip");
         y += ROW + 2;
-        smallIcon("rewatch.actor.add_pose", "plus", x, y, w, b -> {
-            editor.addPoseKeyHere(a);
-            rebuild();
-        }, "rewatch.actor.add_pose.tip");
-        y += ROW + 2;
         small("rewatch.clip.menu", x, y, w, b -> openClipMenu(a, b.getX(), b.getY() + ROW, null, Math.round(session.timeMs())),
                 "rewatch.clip.menu.tip");
         y += ROW + 4;
+        y = buildEasyPose(a, x, y, w);
         y = buildMouthActorRows(a, x, y, w);
         if (spec.isPlayer() && section("puppet_skin", "rewatch.puppet.section.skin", x, y, w)) {
             y += SECTION_OPEN;
@@ -1879,7 +2041,18 @@ public final class EditorScreen extends Screen {
         int x = inspectorX() + 6, w = INSPECTOR_W - 12;
         int y = contentTop();
         int half = (w - 2) / 2, third = (w - 4) / 3;
-        y = trackKeyRows(k, a.pose(), x, y, w, "pose key");
+        boolean advanced = advancedPosing();
+        addRenderableWidget(new com.wendify.rewatch.client.ui.Segmented(x, y, w, ROW,
+                java.util.List.of(Component.translatable("rewatch.pose.simple"), Component.translatable("rewatch.pose.advanced")),
+                advanced ? 1 : 0, i -> {
+            ReWatchConfig.ADVANCED_POSING.set(i == 1);
+            ReWatchConfig.ADVANCED_POSING.save();
+            rebuild();
+        })).setTooltip(tip("rewatch.pose.mode.tip", null));
+        y += ROW + 4;
+        if (advanced) {
+            y = trackKeyRows(k, a.pose(), x, y, w, "pose key");
+        }
         // "No pose": hands the entity back to the game's own animation from this key.
         boolean none = k.value == null;
         small("rewatch.actor.posed", x, y, half, b -> {
@@ -1901,7 +2074,20 @@ public final class EditorScreen extends Screen {
             faintLabels.add(new Label(x, y, Component.translatable("rewatch.actor.no_pose.note")));
             return;
         }
+        if (!advanced) {
+            if (Math.abs(session.timeMs() - k.timeMs) > 1) {
+                faintLabels.add(new Label(x, y, Component.translatable("rewatch.pose.not_at_key")));
+                y += 11;
+                small("rewatch.pose.go_to_key", x, y, w, b -> session.seek(k.timeMs), null);
+                y += ROW + 4;
+            }
+            buildEasyPose(a, x, y, w);
+            return;
+        }
         Entity e = actorEntity(a);
+        if (e != null) {
+            y = buildPoseLibrary(a, e, partsOf(e), poseShown(a), x, y, w);
+        }
         double depth = e == null ? 0.6 : e.getBbWidth();
         double tall = e == null ? 1.8 : e.getBbHeight();
         if (section("pose_presets", "rewatch.actor.section.presets", x, y, w)) {
@@ -2037,31 +2223,9 @@ public final class EditorScreen extends Screen {
             faintLabels.add(new Label(x, y, Component.translatable(e == null ? "rewatch.actor.not_here" : "rewatch.actor.no_parts")));
             return y + 14;
         }
-        if (poseBone == null || !parts.contains(poseBone)) {
-            poseBone = parts.contains("head") ? "head" : parts.getFirst();
-        }
+        y = partPickerRow(parts, p -> boneOf(k, p) != null, x, y, w);
         String bone = poseBone;
-        int idx = parts.indexOf(bone);
-        int arrow = 16;
-        add(new StudioButton(x, y, arrow, ROW, Component.literal("<"), null, StudioButton.Style.NORMAL, b -> {
-            poseBone = parts.get((idx - 1 + parts.size()) % parts.size());
-            rebuild();
-        }), "rewatch.actor.part_prev.tip", null);
         Pose.Bone cur = boneOf(k, bone);
-        Component name = partName(bone).copy().append(Component.literal(cur != null ? " \u2022" : "").withColor(Theme.ACTOR));
-        add(new StudioButton(x + arrow + 2, y, w - 2 * arrow - 4, ROW, name, null, StudioButton.Style.NORMAL, b -> {
-            ContextMenu menu = new ContextMenu(b.getX(), b.getY() + ROW);
-            for (String p : parts) {
-                menu.addLiteral(partName(p), boneOf(k, p) != null, () -> poseBone = p);
-            }
-            menu.fitTo(width, height);
-            contextMenu = menu;
-        }).dropdown(), "rewatch.actor.part.tip", null);
-        add(new StudioButton(x + w - arrow, y, arrow, ROW, Component.literal(">"), null, StudioButton.Style.NORMAL, b -> {
-            poseBone = parts.get((idx + 1) % parts.size());
-            rebuild();
-        }), "rewatch.actor.part_next.tip", null);
-        y += ROW + 4;
         // A dragon's neck and tail are chains: bend every segment so the chain curves to this segment's turn.
         java.util.regex.Matcher chain = java.util.regex.Pattern.compile("(neck|tail)_(\\d+)").matcher(bone);
         if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon && chain.matches() && cur != null) {
@@ -2122,6 +2286,349 @@ public final class EditorScreen extends Screen {
         y += 15;
         faintLabels.add(new Label(x, y + 1, Component.translatable("rewatch.actor.part_drag")));
         return y + 13;
+    }
+
+    /**
+     * The part chooser: previous, a dropdown of every part (posed ones marked with a dot) and next. Picks a default
+     * part when none (or one this model lacks) is chosen.
+     */
+    private int partPickerRow(java.util.List<String> parts, java.util.function.Predicate<String> posed, int x, int y, int w) {
+        if (poseBone == null || !parts.contains(poseBone)) {
+            poseBone = parts.contains("head") ? "head" : parts.getFirst();
+        }
+        String bone = poseBone;
+        int idx = parts.indexOf(bone);
+        int arrow = 16;
+        add(new StudioButton(x, y, arrow, ROW, Component.literal("<"), null, StudioButton.Style.NORMAL, b -> {
+            poseBone = parts.get((idx - 1 + parts.size()) % parts.size());
+            rebuild();
+        }), "rewatch.actor.part_prev.tip", null);
+        Component name = partName(bone).copy().append(Component.literal(posed.test(bone) ? " \u2022" : "").withColor(Theme.ACTOR));
+        add(new StudioButton(x + arrow + 2, y, w - 2 * arrow - 4, ROW, name, null, StudioButton.Style.NORMAL, b -> {
+            ContextMenu menu = new ContextMenu(b.getX(), b.getY() + ROW);
+            for (String p : parts) {
+                menu.addLiteral(partName(p), posed.test(p), () -> {
+                    poseBone = p;
+                    rebuild();
+                });
+            }
+            menu.fitTo(width, height);
+            contextMenu = menu;
+        }).dropdown(), "rewatch.actor.part.tip", null);
+        add(new StudioButton(x + w - arrow, y, arrow, ROW, Component.literal(">"), null, StudioButton.Style.NORMAL, b -> {
+            poseBone = parts.get((idx + 1) % parts.size());
+            rebuild();
+        }), "rewatch.actor.part_next.tip", null);
+        return y + ROW + 4;
+    }
+
+    // ------------------------------------------------------------------ simple posing
+
+    private static boolean advancedPosing() {
+        return ReWatchConfig.ADVANCED_POSING.get();
+    }
+
+    /** The pose copied with Copy pose. */
+    @Nullable
+    private static Pose poseClipboard;
+    /** A pose key made by a simple edit, selected once the edit ends (selecting it mid-drag would rebuild the panel). */
+    @Nullable
+    private TrackKey<Pose> pendingPoseSelect;
+    /** The playhead time the simple posing controls were built for (they show the pose there), or -1 when not shown. */
+    private long builtForPoseTime = -1;
+
+    /** The pose an actor has at the playhead (from its keys), or null where it is left as recorded. */
+    @Nullable
+    private Pose poseShown(com.wendify.rewatch.timeline.Actor a) {
+        long t = Math.round(session.timeMs());
+        TrackKey<Pose> at = a.pose().at(t);
+        if (at != null) {
+            return at.value;
+        }
+        com.wendify.rewatch.timeline.PoseBlend.Frame f = com.wendify.rewatch.timeline.PoseBlend.at(a.pose().keys(), t);
+        if (f == null) {
+            return null;
+        }
+        TrackKey<Pose> before = a.pose().before(t);
+        return new Pose(f.root(), f.bones(), before != null && before.value != null ? before.value.pin() : null, f.freeze());
+    }
+
+    /**
+     * The pose key a simple edit changes: the one at the playhead, made there (from the pose shown) when there is
+     * none. Call inside an open edit.
+     */
+    private TrackKey<Pose> poseTarget(com.wendify.rewatch.timeline.Actor a) {
+        long t = Math.round(session.timeMs());
+        TrackKey<Pose> at = a.pose().at(t);
+        if (at != null) {
+            if (at.value == null) {
+                at.value = Pose.NEUTRAL;
+            }
+            return at;
+        }
+        Pose shown = poseShown(a);
+        TrackKey<Pose> k = a.pose().set(t, shown == null ? Pose.NEUTRAL : shown);
+        k.easing = com.wendify.rewatch.timeline.Easing.SMOOTH;
+        pendingPoseSelect = k;
+        return k;
+    }
+
+    /** One simple pose change (a button): one undo step, on the key at the playhead. */
+    private void easyEdit(com.wendify.rewatch.timeline.Actor a, String what, java.util.function.UnaryOperator<Pose> change) {
+        editor.beginEdit(what);
+        TrackKey<Pose> k = poseTarget(a);
+        k.value = change.apply(k.value);
+        editor.changed();
+        selectPendingPose(a);
+        rebuild();
+    }
+
+    private void selectPendingPose(com.wendify.rewatch.timeline.Actor a) {
+        if (pendingPoseSelect != null) {
+            editor.selectActor(a.id, pendingPoseSelect.id);
+            pendingPoseSelect = null;
+        }
+    }
+
+    /** A slider that changes the pose at the playhead while it is dragged (one undo step per drag). */
+    private void poseSlider(com.wendify.rewatch.timeline.Actor a, int x, int y, int w, Component label, double min, double max,
+                            double step, double value, double def, java.util.function.DoubleFunction<String> fmt,
+                            java.util.function.BiFunction<Pose, Double, Pose> change, @Nullable String tipKey) {
+        com.wendify.rewatch.client.ui.StudioSlider sl = new com.wendify.rewatch.client.ui.StudioSlider(x, y, w, ROW, label,
+                min, max, step, value, def, fmt, v -> {
+            TrackKey<Pose> k = poseTarget(a);
+            k.value = change.apply(k.value, v);
+            editor.changed();
+        }).onStart(() -> editor.beginEdit("Pose " + label.getString())).onEnd(() -> {
+            selectPendingPose(a);
+            rebuild();
+        }).fill(0xFF4E7A3E);
+        if (tipKey != null) {
+            sl.setTooltip(tip(tipKey, null));
+        }
+        addRenderableWidget(sl);
+    }
+
+    private static String degrees(double v) {
+        return Math.round(v) + "\u00b0";
+    }
+
+    /**
+     * The simple posing controls: one-click poses, the chosen part's plain-word sliders and the whole body's turn and
+     * height. Every change goes to the pose key at the playhead (made when there is none).
+     */
+    private int buildEasyPose(com.wendify.rewatch.timeline.Actor a, int x, int y, int w) {
+        builtForPoseTime = Math.round(session.timeMs());
+        Entity e = actorEntity(a);
+        if (e == null) {
+            faintLabels.add(new Label(x, y, Component.translatable("rewatch.actor.not_here")));
+            return y + 12;
+        }
+        java.util.List<String> parts = partsOf(e);
+        Pose shown = poseShown(a);
+        y = buildPoseLibrary(a, e, parts, shown, x, y, w);
+        // The chosen part.
+        if (!parts.isEmpty()) {
+            if (section("pose_easy_part", "rewatch.pose.section.part", x, y, w)) {
+                y += SECTION_OPEN;
+                faintLabels.add(new Label(x, y, Component.translatable("rewatch.pose.click_part")));
+                y += 11;
+                y = partPickerRow(parts, p -> shown != null && shown.bones().containsKey(p), x, y, w);
+                String bone = poseBone;
+                Pose.Bone cur = shown == null ? null : shown.bones().get(bone);
+                for (com.wendify.rewatch.timeline.PartControls c : com.wendify.rewatch.timeline.PartControls.of(bone)) {
+                    poseSlider(a, x, y, w, Component.translatable("rewatch.part_control." + c.id()), c.min(), c.max(), 1,
+                            c.toSlider(cur), 0, EditorScreen::degrees, (p, v) -> {
+                        Pose.Bone b = p.bones().getOrDefault(bone, Pose.Bone.of(0, 0, 0));
+                        return p.withBone(bone, c.apply(b, v));
+                    }, "rewatch.pose.slider.tip");
+                    y += ROW + 2;
+                }
+                small("rewatch.actor.part_reset", x, y, w, b -> {
+                    if (shown != null && shown.bones().containsKey(bone)) {
+                        easyEdit(a, "Reset " + bone, p -> p.withBone(bone, null));
+                    }
+                }, "rewatch.actor.part_reset.tip");
+                y += ROW + 4;
+            } else {
+                y += SECTION_CLOSED;
+            }
+        }
+        // The whole body.
+        if (section("pose_easy_body", "rewatch.pose.section.body", x, y, w)) {
+            y += SECTION_OPEN;
+            Pose.Root r = shown == null ? Pose.Root.IDENTITY : shown.root();
+            poseSlider(a, x, y, w, Component.translatable("rewatch.pose.turn_body"), -180, 180, 1, r.yaw(), 0,
+                    EditorScreen::degrees, (p, v) -> p.withRoot(withRoot(p.root(), 1, v)), null);
+            y += ROW + 2;
+            poseSlider(a, x, y, w, Component.translatable("rewatch.pose.lean_body"), -90, 90, 1, r.pitch(), 0,
+                    EditorScreen::degrees, (p, v) -> p.withRoot(withRoot(p.root(), 0, v)).withFreeze(true), null);
+            y += ROW + 2;
+            poseSlider(a, x, y, w, Component.translatable("rewatch.pose.tip_body"), -90, 90, 1, r.roll(), 0,
+                    EditorScreen::degrees, (p, v) -> p.withRoot(withRoot(p.root(), 2, v)).withFreeze(true), null);
+            y += ROW + 2;
+            poseSlider(a, x, y, w, Component.translatable("rewatch.pose.raise_body"), -2, 2, 0.05, r.y(), 0,
+                    v -> String.format(Locale.ROOT, "%.2f", v), (p, v) -> p.withRoot(withRoot(p.root(), 4, v)), "rewatch.pose.raise_body.tip");
+            y += ROW + 4;
+        } else {
+            y += SECTION_CLOSED;
+        }
+        return y;
+    }
+
+    /** One-click poses (those a body without arms and legs can't take are left out), then mirror, copy and paste. */
+    private int buildPoseLibrary(com.wendify.rewatch.timeline.Actor a, Entity e, java.util.List<String> parts,
+                                 @Nullable Pose shown, int x, int y, int w) {
+        if (!section("pose_library", "rewatch.pose.section.library", x, y, w)) {
+            return y + SECTION_CLOSED;
+        }
+        y += SECTION_OPEN;
+        boolean limbs = parts.contains("right_arm") && parts.contains("right_leg");
+        int cols = 3, gap = 2, tw = (w - gap * (cols - 1)) / cols, th = 34;
+        int i = 0;
+        for (com.wendify.rewatch.timeline.PoseLibrary.Entry en : com.wendify.rewatch.timeline.PoseLibrary.Entry.values()) {
+            if (en.needsLimbs() && !limbs) {
+                continue;
+            }
+            Pose p = com.wendify.rewatch.timeline.PoseLibrary.build(en, e.getBbWidth(), e.getBbHeight(), null);
+            PoseTile tile = new PoseTile(x + (i % cols) * (tw + gap), y + (i / cols) * (th + gap), tw, th,
+                    Component.translatable("rewatch.pose.lib." + en.id()), p, () -> easyEdit(a, "Pose: " + en.id(),
+                    old -> com.wendify.rewatch.timeline.PoseLibrary.build(en, e.getBbWidth(), e.getBbHeight(), old)));
+            tile.selected(shown != null && shown.root().equals(p.root()) && shown.bones().equals(p.bones()));
+            tile.setTooltip(tip("rewatch.pose.lib." + en.id() + ".tip", null));
+            addRenderableWidget(tile);
+            i++;
+        }
+        y += ((i + cols - 1) / cols) * (th + gap) + 2;
+        int third = (w - 4) / 3;
+        small("rewatch.pose.mirror", x, y, third, b -> {
+            if (shown != null) {
+                easyEdit(a, "Mirror pose", com.wendify.rewatch.timeline.PoseLibrary::mirror);
+            }
+        }, "rewatch.pose.mirror.tip");
+        small("rewatch.pose.copy", x + third + 2, y, third, b -> {
+            poseClipboard = shown;
+            flash(Component.translatable(shown == null ? "rewatch.pose.nothing" : "rewatch.pose.copied"));
+            rebuild();
+        }, "rewatch.pose.copy.tip");
+        StudioButton paste = small("rewatch.pose.paste", x + 2 * (third + 2), y, third, b -> {
+            Pose clip = poseClipboard;
+            if (clip != null) {
+                easyEdit(a, "Paste pose", old -> new Pose(clip.root(), clip.bones(), old == null ? null : old.pin(), clip.freeze()));
+            }
+        }, "rewatch.pose.paste.tip");
+        paste.active = poseClipboard != null;
+        return y + ROW + 4;
+    }
+
+    // ------------------------------------------------------------------ posing in the world
+
+    /** The part under the mouse, the ring under it, and the ring (or the part itself) being dragged. */
+    @Nullable
+    private String hoveredPart;
+    private int hoverRing = -1, gizmoRing = -1;
+    private boolean gizmoFree, gizmoMoved;
+    private double gizmoFx, gizmoFy;
+
+    /** The selected actor's entity while it can be posed in the world (a model with parts, not previewing). */
+    @Nullable
+    private Entity posingEntity() {
+        com.wendify.rewatch.timeline.Actor a = editor.selectedActor();
+        if (a == null || editor.isPreviewing() || picker != null) {
+            return null;
+        }
+        Entity e = actorEntity(a);
+        return e != null && !partsOf(e).isEmpty() ? e : null;
+    }
+
+    private boolean gizmoDragging() {
+        return gizmoRing >= 0 || gizmoFree;
+    }
+
+    private void updateGizmo(int mouseX, int mouseY) {
+        Entity e = posingEntity();
+        if (e == null) {
+            hoveredPart = null;
+            hoverRing = -1;
+            PartGizmo.update(null, null, null, -1);
+            return;
+        }
+        java.util.List<String> parts = partsOf(e);
+        String selected = poseBone != null && parts.contains(poseBone) ? poseBone : null;
+        if (!gizmoDragging()) {
+            boolean over = inWorld(mouseX, mouseY) && contextMenu == null && easingMenu == null && !showHelp;
+            double fx = mouseX / (double) width, fy = mouseY / (double) height;
+            hoverRing = over && selected != null ? PartGizmo.ringAt(e, selected, fx, fy) : -1;
+            hoveredPart = over && hoverRing < 0 ? PartGizmo.partAt(e, fx, fy) : null;
+        }
+        PartGizmo.update(e, hoveredPart, selected, gizmoRing >= 0 ? gizmoRing : hoverRing);
+    }
+
+    /** A left click in the world on the posed entity: grab a ring, or choose (and grab) a part. */
+    private boolean gizmoClick(double mx, double my) {
+        Entity e = posingEntity();
+        if (e == null || !inWorld(mx, my)) {
+            return false;
+        }
+        double fx = mx / width, fy = my / height;
+        java.util.List<String> parts = partsOf(e);
+        int ring = poseBone != null && parts.contains(poseBone) ? PartGizmo.ringAt(e, poseBone, fx, fy) : -1;
+        String part = ring < 0 ? PartGizmo.partAt(e, fx, fy) : null;
+        if (ring < 0 && part == null) {
+            return false;
+        }
+        if (part != null && !part.equals(poseBone)) {
+            poseBone = part;
+            rebuild();
+        }
+        gizmoRing = ring;
+        gizmoFree = ring < 0;
+        gizmoMoved = false;
+        gizmoFx = fx;
+        gizmoFy = fy;
+        return true;
+    }
+
+    private void gizmoDrag(double mx, double my, double dx, double dy) {
+        com.wendify.rewatch.timeline.Actor a = editor.selectedActor();
+        Entity e = posingEntity();
+        if (a == null || e == null || poseBone == null) {
+            return;
+        }
+        double fx = mx / width, fy = my / height;
+        if (!gizmoMoved) {
+            editor.beginEdit("Turn " + poseBone);
+            gizmoMoved = true;
+        }
+        TrackKey<Pose> k = poseTarget(a);
+        String bone = poseBone;
+        Pose.Bone b = k.value.bones().getOrDefault(bone, Pose.Bone.of(0, 0, 0));
+        Pose.Bone after;
+        if (gizmoRing >= 0) {
+            double d = Math.max(-30, Math.min(30, PartGizmo.ringDrag(e, bone, gizmoRing, gizmoFx, gizmoFy, fx, fy)));
+            after = new Pose.Bone(b.x() + (gizmoRing == 0 ? d : 0), b.y() + (gizmoRing == 1 ? d : 0),
+                    b.z() + (gizmoRing == 2 ? d : 0), b.mode(), b.weight());
+        } else {
+            // Dragging the part itself: up and down tips it, left and right turns it (with Shift: rolls it).
+            double step = 0.6;
+            after = Screen.hasShiftDown()
+                    ? new Pose.Bone(b.x(), b.y(), b.z() + dx * step, b.mode(), b.weight())
+                    : new Pose.Bone(b.x() - dy * step, b.y() + dx * step, b.z(), b.mode(), b.weight());
+        }
+        k.value = k.value.withBone(bone, after);
+        editor.changed();
+        gizmoFx = fx;
+        gizmoFy = fy;
+    }
+
+    private void gizmoRelease() {
+        gizmoRing = -1;
+        gizmoFree = false;
+        com.wendify.rewatch.timeline.Actor a = editor.selectedActor();
+        if (a != null) {
+            selectPendingPose(a);
+        }
+        rebuild();
     }
 
     /** The pose key being edited, when a part can be dragged in the world. */
@@ -2667,6 +3174,10 @@ public final class EditorScreen extends Screen {
             tickScout();
         }
         ActorEvents.ensure(session);
+        if (builtForPoseTime >= 0 && session.isPaused() && !session.isSeeking() && contextMenu == null
+                && !minecraft.mouseHandler.isLeftPressed() && Math.round(session.timeMs()) != builtForPoseTime) {
+            rebuild();
+        }
         if (pendingClip != null && !session.isSeeking()) {
             TimelineWidget.EventHover ev = pendingClip;
             pendingClip = null;
@@ -2700,6 +3211,7 @@ public final class EditorScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        updateGizmo(mouseX, mouseY);
         // Keep the play button in step with the replay (it stops by itself at the end).
         boolean playing = !session.isPaused();
         if (playing != playStateShown) {
@@ -2746,6 +3258,8 @@ public final class EditorScreen extends Screen {
         for (int[] d : dividers) {
             g.fill(d[0], d[1], d[0] + d[2], d[1] + 1, Theme.PANEL_BORDER);
         }
+        renderInspectorBarOver(g, covered ? -1000 : mouseX, covered ? -1000 : mouseY, partialTick);
+        renderInspectorScrollBar(g);
         Keyframe k = editor.selected();
         if (k != null && curveX != Integer.MIN_VALUE) {
             renderCurve(g, k, mouseX, mouseY);
@@ -2788,7 +3302,7 @@ public final class EditorScreen extends Screen {
             Theme.panel(g, x, y, w, 18);
             g.drawString(font, toast, x + 8, y + 5, Theme.TEXT, false);
         }
-        if (!showHelp && editor.timeline().keyframes().isEmpty()) {
+        if (!showHelp && editor.timeline().keyframes().isEmpty() && editor.selectedActor() == null) {
             // Centred over the picture, clear of the inspector.
             int cx = contentRight() / 2;
             int hw = Math.max(80, Math.min(360, contentRight() - 40));
@@ -2991,6 +3505,12 @@ public final class EditorScreen extends Screen {
             showHelp = false;
             return true;
         }
+        if (underInspectorBar(mx, my)) {
+            return true;
+        }
+        if (button == 0 && contextMenu == null && easingMenu == null && !Screen.hasAltDown() && gizmoClick(mx, my)) {
+            return true;
+        }
         if (button == 0 && Screen.hasAltDown() && inWorld(mx, my) && boneDragKey() != null) {
             draggingBone = true;
             editor.beginEdit("Turn " + poseBone);
@@ -3089,6 +3609,10 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (gizmoDragging()) {
+            gizmoDrag(mx, my, dx, dy);
+            return true;
+        }
         if (draggingBone) {
             TrackKey<Pose> k = boneDragKey();
             if (k != null) {
@@ -3126,6 +3650,10 @@ public final class EditorScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         draggingHandle = -1;
+        if (gizmoDragging()) {
+            gizmoRelease();
+            return true;
+        }
         if (draggingBone) {
             draggingBone = false;
             rebuild();
@@ -3152,6 +3680,9 @@ public final class EditorScreen extends Screen {
         }
         if (easingMenu != null) {
             easingMenu.scroll(scrollY);
+            return true;
+        }
+        if (contextMenu == null && scrollInspector(mx, my, scrollY)) {
             return true;
         }
         if (TIMELINE.mouseScrolled(editor, mx, my, scrollY)) {

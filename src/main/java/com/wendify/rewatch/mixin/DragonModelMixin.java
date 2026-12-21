@@ -64,6 +64,9 @@ public abstract class DragonModelMixin {
         if (entity == null) {
             return;
         }
+        if (com.wendify.rewatch.client.editor.PartCapture.wants(entity)) {
+            com.wendify.rewatch.client.editor.PartCapture.beginDragon(entity, rewatch$parts());
+        }
         ActorDirector.Resolved r = ActorDirector.get(entity);
         if (r == null || r.pose() == null) {
             return;
@@ -72,14 +75,33 @@ public abstract class DragonModelMixin {
         if (bones.isEmpty() || !DragonRig.posesAny(bones)) {
             return;
         }
+        DragonRig.render(rewatch$parts(), entity, a, bones, rewatch$debugJaw(), poseStack, buffer, light, overlay,
+                color);
+        rewatch$endCapture();
+        ci.cancel();
+    }
+
+    @Inject(method = "renderToBuffer", at = @At("TAIL"), require = 0)
+    private void rewatch$drawn(PoseStack poseStack, VertexConsumer buffer, int light, int overlay, int color,
+                               CallbackInfo ci) {
+        rewatch$endCapture();
+    }
+
+    @Unique
+    private static void rewatch$endCapture() {
+        if (com.wendify.rewatch.client.editor.PartCapture.active) {
+            com.wendify.rewatch.client.editor.PartCapture.end();
+        }
+    }
+
+    @Unique
+    private DragonRig.Parts rewatch$parts() {
         if (rewatch$parts == null) {
             rewatch$parts = new DragonRig.Parts(head, neck, jaw, body, leftWing, leftWingTip, rightWing, rightWingTip,
                     leftFrontLeg, leftFrontLegTip, leftFrontFoot, rightFrontLeg, rightFrontLegTip, rightFrontFoot,
                     leftRearLeg, leftRearLegTip, leftRearFoot, rightRearLeg, rightRearLegTip, rightRearFoot);
         }
-        DragonRig.render(rewatch$parts, entity, a, bones, rewatch$debugJaw(), poseStack, buffer, light, overlay,
-                color);
-        ci.cancel();
+        return rewatch$parts;
     }
 
     @Redirect(method = "renderToBuffer", at = @At(value = "FIELD",
