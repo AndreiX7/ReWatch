@@ -22,9 +22,6 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
  */
 public final class MouthLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
     private static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath(ReWatch.MOD_ID, "textures/entity/white.png");
-    private static final int LIP = 0xFF6B3226;
-    private static final int INSIDE = 0xFF2A0D0D;
-    private static final int TEETH = 0xFFECE8DC;
 
     public MouthLayer(RenderLayerParent<T, M> parent) {
         super(parent);
@@ -67,13 +64,14 @@ public final class MouthLayer<T extends LivingEntity, M extends HumanoidModel<T>
         PoseStack.Pose pose = poseStack.last();
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(WHITE));
         int overlay = LivingEntityRenderer.getOverlayCoords(entity, 0f);
+        MouthColors.Palette colors = MouthColors.of(getTextureLocation(entity));
         for (int r = 0; r < rows.length; r++) {
             String row = rows[r];
             for (int c = 0; c < row.length(); c++) {
                 int color = switch (row.charAt(c)) {
-                    case 'L' -> LIP;
-                    case 'D' -> INSIDE;
-                    case 'T' -> TEETH;
+                    case 'L' -> colors.lip();
+                    case 'D' -> colors.inside();
+                    case 'T' -> colors.teeth();
                     default -> 0;
                 };
                 if (color == 0) {

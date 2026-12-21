@@ -329,6 +329,7 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         com.wendify.rewatch.actor.DebugActors.clear();
+        com.wendify.rewatch.actor.MouthColors.clear();
         ReplaySession session = ReplaySession.current();
         if (session != null && event.getConnection() == session.connection()) {
             ExportJob.cancelRunning();
