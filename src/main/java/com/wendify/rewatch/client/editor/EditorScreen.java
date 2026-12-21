@@ -2542,8 +2542,16 @@ public final class EditorScreen extends Screen {
             }
         }, "rewatch.pose.paste.tip");
         paste.active = poseClipboard != null;
+        y += ROW + 2;
+        small("rewatch.editor.onion_skin", x, y, w, b -> {
+            onionSkin = !onionSkin;
+            rebuild();
+        }, "rewatch.editor.onion_skin.tip").selected(onionSkin);
         return y + ROW + 4;
     }
+
+    /** Ghosts of the poses before and after the playhead while posing (this session). */
+    private static boolean onionSkin;
 
     // ------------------------------------------------------------------ posing in the world
 
@@ -2574,6 +2582,12 @@ public final class EditorScreen extends Screen {
             editor.setCurveBone(poseBone);
         }
         Entity e = posingEntity();
+        com.wendify.rewatch.timeline.Actor onionActor = editor.selectedActor();
+        if (onionSkin && e != null && onionActor != null) {
+            OnionSkin.update(e, onionActor.pose().keys(), session.timeMs());
+        } else {
+            OnionSkin.clear();
+        }
         if (e == null) {
             hoveredPart = null;
             hoverRing = -1;

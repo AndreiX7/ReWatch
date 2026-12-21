@@ -691,5 +691,7 @@
   "rewatch.curve.hint.label": "Click to show another slider",
   "rewatch.pose.curve": "Curve",
   "rewatch.pose.curve_hide": "Hide curve",
-  "rewatch.pose.curve.tip": "Show this part over time under the actor: drag its dots and timing handles to fine-tune the motion"
+  "rewatch.pose.curve.tip": "Show this part over time under the actor: drag its dots and timing handles to fine-tune the motion",
+  "rewatch.editor.onion_skin": "Onion skin",
+  "rewatch.editor.onion_skin.tip": "Show faint ghosts of the poses before (blue) and after (orange) the playhead while posing. Never shown in previews or exports."
 }
