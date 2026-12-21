@@ -2,7 +2,11 @@ package com.wendify.rewatch.actor;
 
 import com.mojang.authlib.GameProfile;
 import com.wendify.rewatch.ReWatch;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import com.wendify.rewatch.timeline.Actor;
+import com.wendify.rewatch.timeline.GaitCycle;
+import com.wendify.rewatch.timeline.Pose;
 import com.wendify.rewatch.timeline.MoveBlend;
 import com.wendify.rewatch.timeline.PuppetSpec;
 import com.wendify.rewatch.timeline.Timeline;
@@ -12,6 +16,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -69,6 +76,7 @@ public final class PuppetDirector {
         int walkFilled;
         long walkStartTick;
         int walkSignature;
+        PuppetSpec.Gait walkGait = PuppetSpec.Gait.AUTO;
 
         Puppet(UUID uuid) {
             this.uuid = uuid;
@@ -78,6 +86,8 @@ public final class PuppetDirector {
     private static final Map<UUID, Puppet> PUPPETS = new HashMap<>();
     /** Ids of live puppet entities, for the tick and name tag events (no map walk there). */
     private static final Map<Integer, Puppet> BY_ID = new HashMap<>();
+    /** This frame's run look per puppet entity id: {lean degrees, extra arm swing}; only puppets that show one. */
+    private static final Map<Integer, float[]> GAIT = new HashMap<>();
 
     private PuppetDirector() {
     }
@@ -88,6 +98,7 @@ public final class PuppetDirector {
      * resolved. A null timeline (or the edits toggle off) removes every puppet.
      */
     public static void sync(@Nullable ClientLevel level, @Nullable Timeline timeline, double replayMs) {
+        GAIT.clear();
         if (level == null || timeline == null || !ActorDirector.showEdits) {
             clear();
             return;
@@ -130,6 +141,7 @@ public final class PuppetDirector {
         }
         PUPPETS.clear();
         BY_ID.clear();
+        GAIT.clear();
     }
 
     /** The puppet entity of an actor, if it is in the level now. */
@@ -288,7 +300,7 @@ public final class PuppetDirector {
             e.setCustomNameVisible(spec.showName());
         }
         if (e instanceof LivingEntity living) {
-            walk(p, living, keys, replayMs, spec.walkFromPath() && at != null);
+            walk(p, living, keys, replayMs, at != null ? spec.gait() : PuppetSpec.Gait.NONE);
         }
         if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
             DragonPuppetDriver.drive(dragon, keys, replayMs, renderPartial(e));
@@ -332,12 +344,15 @@ public final class PuppetDirector {
     }
 
     /**
-     * Legs from the speed along the path, the way the game does it per tick (speed = 4 x blocks per tick, at most 1;
-     * phase = the sum of speeds) but worked out from the time, so it is exact after any seek. The renderer draws
-     * {@code position - speed * (1 - partial)}, so the partial tick it will use is added back.
+     * Legs from the speed along the path, through the game's own walk animation (which every vanilla model reads in
+     * setupAnim): the phase is the sum of the per-tick phase steps of the gait ({@link GaitCycle#rate}), worked out
+     * from the time so it is exact after any seek, and the swing size is {@link GaitCycle#amount} of the speed averaged
+     * over a short window, so moves start and stop without a pop. The renderer draws
+     * {@code position - speed * (1 - partial)}, so the partial tick it will use is added back. A run also leans the
+     * body and swings the arms wider ({@link #gaitRoot}, {@link #gaitParts}).
      */
-    private static void walk(Puppet p, LivingEntity e, List<TrackKey<Xform>> keys, double replayMs, boolean on) {
-        if (!on || keys.size() < 2) {
+    private static void walk(Puppet p, LivingEntity e, List<TrackKey<Xform>> keys, double replayMs, PuppetSpec.Gait gait) {
+        if (gait == PuppetSpec.Gait.NONE || keys.size() < 2) {
             e.walkAnimation.speedOld = 0;
             e.walkAnimation.speed = 0;
             e.walkAnimation.position = 0;
@@ -345,29 +360,36 @@ public final class PuppetDirector {
         }
         int sig = signature(keys);
         long start = Math.floorDiv(keys.getFirst().timeMs, 50);
-        if (sig != p.walkSignature || start != p.walkStartTick) {
+        if (sig != p.walkSignature || start != p.walkStartTick || gait != p.walkGait) {
             p.walkSignature = sig;
             p.walkStartTick = start;
+            p.walkGait = gait;
             p.walkFilled = 0;
         }
         double ticks = replayMs / 50.0 - start;
-        float speed = tickSpeed(keys, replayMs);
+        float rate = (float) GaitCycle.rate(gait, GaitCycle.groundSpeed(keys, replayMs));
         double phase;
         if (ticks <= 0) {
             phase = 0;
         } else {
             int whole = (int) Math.min(Math.floor(ticks), 1 << 24);
-            fill(p, keys, whole);
-            phase = p.walkSum[whole] + (ticks - whole) * speed;
+            fill(p, keys, whole, gait);
+            phase = p.walkSum[whole] + (ticks - whole) * rate;
         }
+        double smooth = GaitCycle.smoothSpeed(keys, replayMs);
+        float amount = (float) GaitCycle.amount(gait, smooth);
         float partial = renderPartial(e);
-        e.walkAnimation.speedOld = speed;
-        e.walkAnimation.speed = speed;
-        e.walkAnimation.position = (float) (phase + speed * (1 - partial));
+        e.walkAnimation.speedOld = amount;
+        e.walkAnimation.speed = amount;
+        e.walkAnimation.position = (float) (phase + amount * (1 - partial));
+        double run = GaitCycle.runShow(gait, smooth);
+        if (run > 1e-3) {
+            GAIT.put(e.getId(), new float[] {(float) (GaitCycle.RUN_LEAN * run), (float) (GaitCycle.RUN_ARMS * run)});
+        }
     }
 
-    /** walkSum[n] = sum of the walk speed over the first n ticks after the first key. */
-    private static void fill(Puppet p, List<TrackKey<Xform>> keys, int upTo) {
+    /** walkSum[n] = sum of the phase steps over the first n ticks after the first key. */
+    private static void fill(Puppet p, List<TrackKey<Xform>> keys, int upTo, PuppetSpec.Gait gait) {
         if (p.walkSum.length <= upTo) {
             p.walkSum = Arrays.copyOf(p.walkSum, Math.max(upTo + 1, p.walkSum.length * 2 + 16));
         }
@@ -377,14 +399,59 @@ public final class PuppetDirector {
         }
         for (int n = p.walkFilled; n <= upTo; n++) {
             double t = (p.walkStartTick + n - 1) * 50.0 + 25.0;
-            p.walkSum[n] = p.walkSum[n - 1] + tickSpeed(keys, t);
+            p.walkSum[n] = p.walkSum[n - 1] + GaitCycle.rate(gait, GaitCycle.groundSpeed(keys, t));
         }
         p.walkFilled = Math.max(p.walkFilled, upTo + 1);
     }
 
-    private static float tickSpeed(List<TrackKey<Xform>> keys, double t) {
-        double blocksPerTick = MoveBlend.speedAt(keys, t) / 20.0;
-        return (float) Math.min(blocksPerTick * 4.0, 1.0);
+    // ------------------------------------------------------------------ run look (render hooks)
+
+    /** Whether any puppet shows a run look this frame (the render hooks skip everything otherwise). */
+    public static boolean hasGait() {
+        return !GAIT.isEmpty();
+    }
+
+    @Nullable
+    private static float[] gaitOf(LivingEntity e, EntityModel<?> model) {
+        if (GAIT.isEmpty() || !(model instanceof HumanoidModel<?>)) {
+            return null;
+        }
+        float[] g = GAIT.get(e.getId());
+        if (g == null) {
+            return null;
+        }
+        Puppet p = BY_ID.get(e.getId());
+        if (p == null || p.entity != e) {
+            return null;
+        }
+        ActorDirector.Resolved r = ActorDirector.get(e);
+        // A pose that freezes the walk cycle stops the run look too.
+        return r != null && r.pose() != null && r.pose().freeze() ? null : g;
+    }
+
+    /** Living renderer, after the body turn and the actor's root pose: a running humanoid leans forward from its feet. */
+    public static void gaitRoot(LivingEntity e, EntityModel<?> model, PoseStack poseStack) {
+        float[] g = gaitOf(e, model);
+        if (g != null && g[0] > 0) {
+            poseStack.mulPose(Axis.XP.rotationDegrees(-g[0]));
+        }
+    }
+
+    /**
+     * Living renderer, after setupAnim and before the actor's part poses (so posed bones still win): a running
+     * humanoid swings its arms wider and lifts its head against the lean, as additive bones.
+     */
+    public static void gaitParts(LivingEntity e, EntityModel<?> model) {
+        float[] g = gaitOf(e, model);
+        if (g == null || !(model instanceof HumanoidModel<?> h)) {
+            return;
+        }
+        double boost = g[1];
+        Map<String, Pose.Bone> bones = new LinkedHashMap<>();
+        bones.put("right_arm", new Pose.Bone(Math.toDegrees(h.rightArm.xRot) * boost, 0, 0, Pose.Mode.ADDITIVE, 1));
+        bones.put("left_arm", new Pose.Bone(Math.toDegrees(h.leftArm.xRot) * boost, 0, 0, Pose.Mode.ADDITIVE, 1));
+        bones.put("head", new Pose.Bone(-g[0] * 0.6, 0, 0, Pose.Mode.ADDITIVE, 1));
+        Rigs.apply(e, model, bones);
     }
 
     private static int signature(List<TrackKey<Xform>> keys) {

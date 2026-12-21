@@ -16,8 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Actor poses on living entities, applied while drawing and undone in the same call: borrowed values (walk cycle,
  * body heading) at the start, the whole-body transform right after the renderer's own body rotation (so the name tag
- * stays upright), the limb poses right after vanilla's setupAnim (so they win over vanilla and over mods that animate
- * there), and everything put back at the end.
+ * stays upright; a running puppet's lean rides on it), the limb poses right after vanilla's setupAnim (so they win
+ * over vanilla and over mods that animate there; a running puppet's wider arm swing goes first, under them), and
+ * everything put back at the end.
  */
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extends EntityModel<T>> {
@@ -40,6 +41,9 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         if (!ActorDirector.isEmpty()) {
             ActorDirector.rootPose(entity, poseStack);
         }
+        if (com.wendify.rewatch.actor.PuppetDirector.hasGait()) {
+            com.wendify.rewatch.actor.PuppetDirector.gaitRoot(entity, model, poseStack);
+        }
         if (!DebugActors.isEmpty()) {
             DebugActors.applyRoot(entity, poseStack);
         }
@@ -48,6 +52,9 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Lnet/minecraft/world/entity/Entity;FFFFF)V", shift = At.Shift.AFTER))
     private void rewatch$partPose(T entity, float yaw, float partialTick, PoseStack poseStack, MultiBufferSource buffer,
             int light, CallbackInfo ci) {
+        if (com.wendify.rewatch.actor.PuppetDirector.hasGait()) {
+            com.wendify.rewatch.actor.PuppetDirector.gaitParts(entity, model);
+        }
         if (!ActorDirector.isEmpty()) {
             ActorDirector.partPose(entity, model);
         }
