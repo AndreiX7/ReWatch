@@ -44,6 +44,7 @@ public final class Theme {
     public static final int MARKER = 0xFFC792EA;
     /** Actor rows (poses, puppets). */
     public static final int ACTOR = 0xFF9BE07A;
+    public static final int MOUTH = 0xFFFF9EB5;
     public static final int RANGE = 0x305AA7FF;
     public static final int RECORD = 0xFFFF3B3B;
     public static final int WARNING = 0xFFFFB347;

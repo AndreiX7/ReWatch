@@ -93,6 +93,9 @@ public final class ExportJob {
     /** The sounds heard while rendering, for the soundtrack; null when the video has no sound. */
     @Nullable
     private final SoundCapture sounds;
+    /** Voice lines for the soundtrack (natural speed, see VoiceMix); null when there are none or no sound. */
+    @Nullable
+    private final com.wendify.rewatch.actor.VoiceExport voices;
 
     private Phase phase = Phase.SEEKING;
     private long phaseStarted = Util.getMillis();
@@ -157,6 +160,9 @@ public final class ExportJob {
         this.savedFramerate = mc.options.framerateLimit().get();
         this.savedVsync = mc.options.enableVsync().get();
         this.sounds = settings.sound ? SoundCapture.start(settings.fps) : null;
+        com.wendify.rewatch.actor.VoiceExport lines = settings.sound && !timeline.voices().isEmpty()
+                ? new com.wendify.rewatch.actor.VoiceExport(timeline, range[0], range[1], settings.fps) : null;
+        this.voices = lines == null || lines.isEmpty() ? null : lines;
     }
 
     // ------------------------------------------------------------------ public API
@@ -479,6 +485,9 @@ public final class ExportJob {
         }
         if (sounds != null && subIndex == 0) {
             sounds.frame();
+            if (voices != null) {
+                voices.frame(); // the camera for the voice lines, frame for frame with the other sounds
+            }
         }
         capture(target);
         targetSet = false;
@@ -629,6 +638,9 @@ public final class ExportJob {
         ExportJob job = running;
         if (job != null && job.sounds != null && job.phase == Phase.RENDERING) {
             job.sounds.tick();
+            if (job.voices != null) {
+                job.voices.tick(job.session.timeMs()); // where the speakers are
+            }
         }
     }
 
@@ -723,11 +735,16 @@ public final class ExportJob {
     /** Mixes the soundtrack into a WAV file next to the video; null if there is none or it could not be made. */
     @Nullable
     private Path soundtrack() {
-        if (sounds == null || sounds.soundCount() == 0) {
+        if (sounds == null || sounds.soundCount() == 0 && voices == null) {
             return null;
         }
         try {
-            float[] samples = sounds.mix(timeMap, totalFrames * 1000.0 / settings.fps);
+            double durationMs = totalFrames * 1000.0 / settings.fps;
+            float[] samples = sounds.soundCount() > 0 ? sounds.mix(timeMap, durationMs) : null;
+            if (voices != null) {
+                // Voice lines on top, at their natural speed (slow motion does not stretch them).
+                samples = voices.mixOnto(samples, timeMap, durationMs);
+            }
             if (SoundMix.isSilent(samples)) {
                 return null;
             }

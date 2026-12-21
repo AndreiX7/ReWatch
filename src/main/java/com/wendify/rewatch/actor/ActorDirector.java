@@ -22,8 +22,14 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ActorDirector {
     /** One actor at this frame. */
-    public record Resolved(Actor actor, @Nullable PoseBlend.Frame pose, boolean hidden) {
+    public record Resolved(Actor actor, @Nullable PoseBlend.Frame pose, boolean hidden,
+                           @Nullable com.wendify.rewatch.timeline.MouthShape mouth,
+                           @Nullable com.wendify.rewatch.timeline.Look look) {
     }
+
+    /** The timeline being drawn (for look targets), and the frame's partial tick. */
+    @Nullable
+    private static Timeline frameTimeline;
 
     private static final Int2ObjectOpenHashMap<Resolved> FRAME = new Int2ObjectOpenHashMap<>();
     /** The global eye toggle: off shows the replay as recorded. */
@@ -37,7 +43,9 @@ public final class ActorDirector {
     /** Resolves every actor for the frame about to be drawn (or clears it when there is no timeline). */
     public static void applyFrame(@Nullable Timeline timeline, double replayMs) {
         FRAME.clear();
+        frameTimeline = timeline;
         ClientLevel level = Minecraft.getInstance().level;
+        PuppetDirector.sync(level, timeline, replayMs);
         if (timeline == null || level == null || !showEdits || timeline.actors().isEmpty()) {
             return;
         }
@@ -56,8 +64,10 @@ public final class ActorDirector {
             }
             boolean hidden = a.kind == Actor.Kind.RECORDED && a.hiddenAt(replayMs);
             PoseBlend.Frame pose = PoseBlend.at(a.pose().keys(), replayMs);
-            if (hidden || pose != null) {
-                FRAME.put(e.getId(), new Resolved(a, pose, hidden));
+            com.wendify.rewatch.timeline.MouthShape mouth = a.mouthAt(replayMs);
+            com.wendify.rewatch.timeline.Look look = a.lookAt(replayMs);
+            if (hidden || pose != null || mouth != null || look != null) {
+                FRAME.put(e.getId(), new Resolved(a, pose, hidden, mouth, look));
             }
         }
         if (log) {
@@ -67,6 +77,8 @@ public final class ActorDirector {
 
     public static void clear() {
         FRAME.clear();
+        frameTimeline = null;
+        PuppetDirector.clear();
     }
 
     public static boolean isEmpty() {
@@ -76,6 +88,13 @@ public final class ActorDirector {
     @Nullable
     public static Resolved get(Entity e) {
         return FRAME.isEmpty() ? null : FRAME.get(e.getId());
+    }
+
+    /** The mouth to draw on an entity this frame, or null. */
+    @Nullable
+    public static Resolved mouth(Entity e) {
+        Resolved r = get(e);
+        return r != null && r.mouth() != null ? r : null;
     }
 
     public static boolean hidden(Entity e) {
@@ -144,9 +163,60 @@ public final class ActorDirector {
     /** Living renderer, after vanilla's setupAnim: the part poses (phase 2 rigs). */
     public static void partPose(LivingEntity e, EntityModel<?> model) {
         Resolved r = get(e);
-        if (r != null && r.pose() != null && !r.pose().bones().isEmpty()) {
-            Rigs.apply(e, model, r.pose().bones());
+        if (r == null) {
+            return;
         }
+        java.util.Map<String, Pose.Bone> bones = r.pose() == null ? java.util.Map.of() : r.pose().bones();
+        if (r.look() != null) {
+            Pose.Bone head = lookBone(e, r.look());
+            if (head != null) {
+                java.util.Map<String, Pose.Bone> with = new java.util.LinkedHashMap<>(bones);
+                // The look turns the head first; a posed head (additive) still rides on top.
+                Pose.Bone posed = with.get("head");
+                with.put("head", head);
+                if (posed != null && posed.mode() == Pose.Mode.ADDITIVE) {
+                    with.put("head", new Pose.Bone(head.x() + posed.x() * posed.weight(), head.y() + posed.y() * posed.weight(),
+                            head.z() + posed.z() * posed.weight(), Pose.Mode.OVERRIDE, head.weight()));
+                } else if (posed != null) {
+                    with.put("head", posed);
+                }
+                bones = with;
+            }
+        }
+        if (!bones.isEmpty()) {
+            Rigs.apply(e, model, bones);
+        }
+    }
+
+    /** The head turn that looks at the look's target, relative to the body, as an override bone (degrees). */
+    @Nullable
+    private static Pose.Bone lookBone(LivingEntity e, com.wendify.rewatch.timeline.Look look) {
+        Minecraft mc = Minecraft.getInstance();
+        float pt = mc.getTimer().getGameTimeDeltaPartialTick(false);
+        net.minecraft.world.phys.Vec3 target;
+        if (look.target() == com.wendify.rewatch.timeline.Look.Target.CAMERA) {
+            target = mc.gameRenderer.getMainCamera().getPosition();
+        } else {
+            Actor other = frameTimeline == null ? null : frameTimeline.actor(look.actorId());
+            Entity oe = other == null || mc.level == null ? null : mc.level.getEntities().get(other.entity);
+            if (oe == null) {
+                return null;
+            }
+            target = oe.getEyePosition(pt);
+        }
+        net.minecraft.world.phys.Vec3 eye = e.getEyePosition(pt);
+        Resolved r = get(e);
+        if (r != null && r.pose() != null && r.pose().pinned()) {
+            double[] at = PoseBlend.pinPlace(r.pose(), Mth.lerp(pt, e.xo, e.getX()), Mth.lerp(pt, e.yo, e.getY()),
+                    Mth.lerp(pt, e.zo, e.getZ()), e.yBodyRot);
+            eye = new net.minecraft.world.phys.Vec3(at[0], at[1] + e.getEyeHeight(), at[2]);
+        }
+        double dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
+        double yaw = Math.toDegrees(Math.atan2(-dx, dz));
+        double pitch = -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        double body = Mth.rotLerp(pt, e.yBodyRotO, e.yBodyRot);
+        double rel = Mth.clamp(Mth.wrapDegrees(yaw - body), -80, 80);
+        return new Pose.Bone(Mth.clamp(pitch, -70, 70), rel, 0, Pose.Mode.OVERRIDE, Math.max(0, Math.min(1, look.weight())));
     }
 
     // Saved around one living entity's render call.

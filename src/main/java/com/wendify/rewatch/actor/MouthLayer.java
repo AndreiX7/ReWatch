@@ -47,14 +47,29 @@ public final class MouthLayer<T extends LivingEntity, M extends HumanoidModel<T>
     @Override
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity, float limbSwing,
             float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-        DebugActors.MouthMode mode = DebugActors.mouth(entity);
-        if (mode == DebugActors.MouthMode.OFF || entity.isInvisible()) {
+        if (entity.isInvisible()) {
             return;
         }
-        boolean half = mode != DebugActors.MouthMode.SKIN_PIXELS;
+        boolean half;
+        boolean overHat;
+        MouthShape shape;
+        ActorDirector.Resolved actor = ActorDirector.isEmpty() ? null : ActorDirector.mouth(entity);
+        if (actor != null) {
+            shape = actor.mouth();
+            half = actor.actor().mouthStyle.halfPixels();
+            overHat = actor.actor().mouthStyle == com.wendify.rewatch.timeline.MouthStyle.OVER_HAT;
+        } else {
+            DebugActors.MouthMode mode = DebugActors.isEmpty() ? DebugActors.MouthMode.OFF : DebugActors.mouth(entity);
+            if (mode == DebugActors.MouthMode.OFF) {
+                return;
+            }
+            shape = DebugActors.talkingShape();
+            half = mode != DebugActors.MouthMode.SKIN_PIXELS;
+            overHat = mode == DebugActors.MouthMode.OVER_HAT;
+        }
         // Face of the 8x8x8 head cube is at z = -4 px; the hat layer is inflated by 0.5 px.
-        float z = mode == DebugActors.MouthMode.OVER_HAT ? -4.55f : -4.03f;
-        String[] rows = DebugActors.talkingShape().rows(half);
+        float z = overHat ? -4.55f : -4.03f;
+        String[] rows = shape.rows(half);
         float cell = half ? 0.5f : 1f;
         // Anchor: skin pixel column 2, row 6 of the face (the usual mouth line), 4 skin pixels wide.
         float left = -4f + 2f;

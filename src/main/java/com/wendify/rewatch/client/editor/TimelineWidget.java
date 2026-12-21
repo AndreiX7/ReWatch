@@ -46,6 +46,14 @@ public final class TimelineWidget {
         MARKERS(12, "marker", "rewatch.track.markers", Theme.MARKER),
         /** An actor's Animation lane (pose keys); the label is the actor's name. */
         ACTOR(18, "target", "rewatch.track.actor", Theme.ACTOR),
+        /** Voice lines. */
+        AUDIO(16, "sound", "rewatch.track.audio", Theme.MOUTH),
+        /** A puppet's Move lane (where it stands). */
+        MOVE(16, "path", "rewatch.track.move", Theme.ACTOR),
+        /** Whom the head turns to. */
+        LOOK(12, "target", "rewatch.track.look", Theme.ACTOR),
+        /** Mouth shapes over time. */
+        MOUTH(14, "mouth", "rewatch.track.mouth", Theme.MOUTH),
         /** A recorded actor's hide/show keys. */
         HIDE(12, "eye_off", "rewatch.track.hide", Theme.TEXT_DIM);
 
@@ -79,7 +87,7 @@ public final class TimelineWidget {
     @Nullable
     private ActorHover actorHover;
 
-    private enum Drag { NONE, PLAYHEAD, ACTOR_KEY, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
+    private enum Drag { NONE, PLAYHEAD, ACTOR_KEY, VOICE, KEYFRAME, SPEED_KEY, LENS_KEY, SHAKE_KEY, GRADE_KEY, PAN, OVERVIEW, RANGE_IN, RANGE_OUT }
 
     private Drag drag = Drag.NONE;
     private int dragId;
@@ -119,6 +127,9 @@ public final class TimelineWidget {
             out.add(Lane.GRADE);
         }
         out.add(Lane.SPEED);
+        if (!editor.timeline().voices().isEmpty()) {
+            out.add(Lane.AUDIO);
+        }
         out.add(Lane.MARKERS);
         return out;
     }
@@ -128,7 +139,7 @@ public final class TimelineWidget {
         List<ActorRow> out = new ArrayList<>();
         for (Actor a : editor.timeline().actors()) {
             out.add(new ActorRow(Lane.ACTOR, a));
-            for (Lane extra : ActorLanes.extraLanes(a)) {
+            for (Lane extra : ActorLanes.extraLanes(a, editor)) {
                 out.add(new ActorRow(extra, a));
             }
             // The hide lane only while it matters: the actor is selected, or it has hide keys.
@@ -313,6 +324,7 @@ public final class TimelineWidget {
         int bottom = lanesBottom();
         hover = interactive ? hitTest(t, mouseX, mouseY) : null;
         actorHover = interactive ? actorHitTest(mouseX, mouseY) : null;
+        hoveredEvent = interactive && (actorHover == null || actorHover.key() == null) ? eventAt(mouseX, mouseY) : null;
 
         Theme.panel(g, x, y - 2, width, height() + 4);
         // Lane labels and backgrounds.
@@ -384,6 +396,7 @@ public final class TimelineWidget {
                 case GRADE -> drawGradeLane(g, editor, t, top, lane.height);
                 case SPEED -> drawSpeedLane(g, editor, t, top, lane.height);
                 case MARKERS -> drawMarkers(g, t, top, lane.height);
+                case AUDIO -> drawVoices(g, editor, top, lane.height, mouseX, mouseY);
                 default -> {
                 }
             }
@@ -703,6 +716,17 @@ public final class TimelineWidget {
                 boolean hovered = actorHover != null && actorHover.key() == k;
                 key(g, xAt(k.timeMs), mid, k.easing, selected == k, hovered, k.value == null ? Theme.TEXT_FAINT : Theme.ACTOR);
             }
+            // Suggested moments: small marks along the bottom of the row.
+            for (com.wendify.rewatch.actor.EventScanner.Event ev : ActorEvents.forActor(a)) {
+                int ex = xAt(ev.timeMs());
+                if (ex < left || ex > right) {
+                    continue;
+                }
+                int c = ActorEvents.color(ev.kind());
+                boolean hov = hoveredEvent != null && hoveredEvent.event() == ev;
+                g.fill(ex - 1, top + h - 5, ex + 2, top + h - 1, hov ? Theme.TEXT : c);
+                g.fill(ex, top + h - 7, ex + 1, top + h - 5, hov ? Theme.TEXT : c);
+            }
         } else if (row.lane() == Lane.HIDE) {
             List<TrackKey<Boolean>> keys = a.hidden().keys();
             for (int i = 0; i < keys.size(); i++) {
@@ -723,6 +747,47 @@ public final class TimelineWidget {
         } else {
             ActorLanes.draw(this, g, editor, row, top, actorHover);
         }
+    }
+
+    private void drawVoices(GuiGraphics g, EditorState editor, int top, int h, int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
+        int left = trackLeft(), right = left + trackWidth();
+        for (com.wendify.rewatch.timeline.VoiceLine v : editor.timeline().voices()) {
+            int x0 = Math.max(left, xAt(v.startMs)), x1 = Math.min(right, xAt(v.endMs()));
+            if (x1 <= x0) {
+                continue;
+            }
+            boolean selected = editor.selectedVoice() == v;
+            boolean hovered = voiceAt(editor, mouseX, mouseY) == v;
+            g.fill(x0, top + 2, x1, top + h - 2, Theme.withAlpha(Theme.MOUTH, selected ? 0xC0 : hovered ? 0x90 : 0x60));
+            if (selected) {
+                g.renderOutline(x0, top + 2, x1 - x0, h - 4, Theme.KEYFRAME_SELECTED);
+            }
+            String label = font.plainSubstrByWidth(v.name, Math.max(0, x1 - x0 - 4));
+            g.enableScissor(x0, top, x1, top + h);
+            g.drawString(font, label, x0 + 2, top + (h - 8) / 2, Theme.TEXT, false);
+            g.disableScissor();
+        }
+    }
+
+    /** The voice line under the mouse on the Audio lane, or null. */
+    @Nullable
+    public com.wendify.rewatch.timeline.VoiceLine voiceAt(EditorState editor, double mx, double my) {
+        if (!lanes.contains(Lane.AUDIO)) {
+            return null;
+        }
+        int top = laneTop(Lane.AUDIO);
+        if (my < top || my >= top + Lane.AUDIO.height || mx < trackLeft() || mx > trackLeft() + trackWidth()) {
+            return null;
+        }
+        double t = msAt(mx);
+        com.wendify.rewatch.timeline.VoiceLine hit = null;
+        for (com.wendify.rewatch.timeline.VoiceLine v : editor.timeline().voices()) {
+            if (t >= v.startMs && t < v.endMs()) {
+                hit = v;
+            }
+        }
+        return hit;
     }
 
     // Shared with ActorLanes.
@@ -761,6 +826,44 @@ public final class TimelineWidget {
     @Nullable
     public ActorHover actorHover() {
         return actorHover;
+    }
+
+    /** A suggested event under the mouse, on an actor row. */
+    public record EventHover(Actor actor, com.wendify.rewatch.actor.EventScanner.Event event) {
+    }
+
+    @Nullable
+    private EventHover hoveredEvent;
+
+    @Nullable
+    public EventHover eventHover() {
+        return hoveredEvent;
+    }
+
+    @Nullable
+    EventHover eventAt(double mx, double my) {
+        if (mx < trackLeft() - 3 || mx > trackLeft() + trackWidth() + 3) {
+            return null;
+        }
+        int i = actorRowAt(my);
+        if (i < 0 || actorRows.get(i).lane() != Lane.ACTOR) {
+            return null;
+        }
+        int top = actorRowTop(i);
+        if (my < top + actorRows.get(i).lane().height - 8) {
+            return null;
+        }
+        Actor a = actorRows.get(i).actor();
+        EventHover best = null;
+        double bestD = 4;
+        for (com.wendify.rewatch.actor.EventScanner.Event ev : ActorEvents.forActor(a)) {
+            double d = Math.abs(xAt(ev.timeMs()) - mx);
+            if (d < bestD) {
+                bestD = d;
+                best = new EventHover(a, ev);
+            }
+        }
+        return best;
     }
 
     private boolean overEye(int rowIndex, double mx, double my) {
@@ -956,6 +1059,14 @@ public final class TimelineWidget {
         }
         dragEditStarted = false;
         dragOffsetMs = msAt(mx) - h.timeMs();
+        com.wendify.rewatch.timeline.VoiceLine voice = voiceAt(editor, mx, my);
+        if (voice != null) {
+            editor.selectVoice(voice.id);
+            drag = Drag.VOICE;
+            dragId = voice.id;
+            dragOffsetMs = msAt(mx) - voice.startMs;
+            return true;
+        }
         ActorHover ah = actorHitTest(mx, my);
         if (ah != null) {
             if (ah.key() != null) {
@@ -1078,6 +1189,16 @@ public final class TimelineWidget {
                         startEdit(editor, "Move keyframe");
                         t.retime(k, target);
                         editor.changed();
+                    }
+                }
+            }
+            case VOICE -> {
+                com.wendify.rewatch.timeline.VoiceLine v = t.voice(dragId);
+                if (v != null) {
+                    long target = target(session, mx);
+                    if (target != v.startMs) {
+                        startEdit(editor, "Move voice line");
+                        editor.moveVoice(v, target);
                     }
                 }
             }

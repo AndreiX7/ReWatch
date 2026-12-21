@@ -332,7 +332,8 @@ public final class EventScannerCore {
             if (e == null) {
                 e = unknown(id);
             }
-            if (e.dead) {
+            // Entity event 3 is also a projectile's hit puff (snowballs, eggs): only living things die.
+            if (e.dead || !e.living) {
                 return;
             }
             e.dead = true;

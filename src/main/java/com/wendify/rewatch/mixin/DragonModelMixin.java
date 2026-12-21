@@ -94,6 +94,12 @@ public abstract class DragonModelMixin {
     @Unique
     @Nullable
     private Float rewatch$debugJaw() {
+        if (entity != null && !com.wendify.rewatch.actor.ActorDirector.isEmpty()) {
+            com.wendify.rewatch.actor.ActorDirector.Resolved r = com.wendify.rewatch.actor.ActorDirector.mouth(entity);
+            if (r != null) {
+                return r.mouth().jawAngle();
+            }
+        }
         if (entity != null && !DebugActors.isEmpty() && DebugActors.mouth(entity) != DebugActors.MouthMode.OFF) {
             return DebugActors.talkingShape().jawAngle();
         }

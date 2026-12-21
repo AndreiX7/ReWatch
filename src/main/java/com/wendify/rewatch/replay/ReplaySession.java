@@ -466,6 +466,11 @@ public final class ReplaySession {
         } else if (packet instanceof ClientboundRespawnPacket respawn) {
             DistantHorizonsSupport.prepare(meta, respawn.commonPlayerSpawnInfo());
         }
+        if (packet instanceof net.minecraft.network.protocol.game.ClientboundAddEntityPacket add) {
+            makeRoomForRecorded(add.getId());
+        } else if (packet instanceof net.minecraft.network.protocol.game.ClientboundAddExperienceOrbPacket orb) {
+            makeRoomForRecorded(orb.getId());
+        }
         if (packet instanceof ClientboundRemoveEntitiesPacket remove && !clearing) {
             packet = keepFlyingArrows(remove);
             if (packet == null) {
@@ -491,6 +496,42 @@ public final class ReplaySession {
             mc.player.setDeltaMovement(velocity);
         }
         channel.releaseOutbound();
+    }
+
+    /**
+     * A recorded entity is about to be added with an id in the puppets' range. Adding it would silently replace a puppet
+     * that holds that id (or whose multipart entity has a part there), so the puppet goes first; the puppet director
+     * sees it gone and makes it again on another block of ids next frame.
+     */
+    private void makeRoomForRecorded(int id) {
+        ClientLevel level = mc.level;
+        if (level == null || !com.wendify.rewatch.actor.PuppetIds.inRange(id)) {
+            return;
+        }
+        Entity there = level.getEntity(id);
+        if (there instanceof net.neoforged.neoforge.entity.PartEntity<?> part) {
+            there = part.getParent();
+        }
+        if (there == null || there == mc.player || !isPuppet(there)) {
+            return;
+        }
+        level.removeEntity(there.getId(), Entity.RemovalReason.DISCARDED);
+        ReWatch.LOGGER.debug("A recorded entity took id {}; moved puppet {} out of its way", id, there.getUUID());
+    }
+
+    /** Whether an entity is one of the timeline's puppets (by its UUID, so a recorded entity in the range is not). */
+    private boolean isPuppet(Entity e) {
+        return puppetActor(e.getUUID()) != null;
+    }
+
+    /** The puppet actor with this UUID in the timeline being edited (or exported), or null. */
+    @Nullable
+    private com.wendify.rewatch.timeline.Actor puppetActor(UUID id) {
+        if (!loaded || closing || current != this) {
+            return null;
+        }
+        com.wendify.rewatch.client.editor.EditorState editor = com.wendify.rewatch.client.editor.EditorState.currentOrNull();
+        return editor == null ? null : PuppetPlaces.puppet(editor.timeline(), id);
     }
 
     /**
@@ -625,7 +666,8 @@ public final class ReplaySession {
         for (Entity e : level.entitiesForRendering()) {
             if ((e instanceof net.minecraft.world.entity.projectile.Projectile || e instanceof net.minecraft.world.entity.item.ItemEntity
                     || e instanceof net.minecraft.world.entity.item.FallingBlockEntity
-                    || e instanceof net.minecraft.world.entity.item.PrimedTnt) && !e.isPassenger()) {
+                    || e instanceof net.minecraft.world.entity.item.PrimedTnt) && !e.isPassenger()
+                    && !com.wendify.rewatch.actor.PuppetIds.isPuppet(e)) {
                 movers.add(e);
             }
         }
@@ -763,7 +805,8 @@ public final class ReplaySession {
             return;
         }
         try {
-            List<Packet<?>> content = WorldSnapshot.capture(mc);
+            // Puppets are not part of the recording: they come back from the timeline after a restore.
+            List<Packet<?>> content = WorldSnapshot.capture(mc, e -> !com.wendify.rewatch.actor.PuppetIds.isPuppet(e));
             long read = recordsRead;
             double at = timeMs;
             // Encoding and compressing happen in the background; chunk data is already copied into the packets.
@@ -840,6 +883,11 @@ public final class ReplaySession {
      */
     @Nullable
     public double[] anchor(UUID id, double timeMs, double smoothing) {
+        com.wendify.rewatch.timeline.Actor puppet = puppetActor(id);
+        if (puppet != null) {
+            // Puppets go where the timeline says, exactly, at any time (also before their entity exists).
+            return PuppetPlaces.anchor(puppet.move().keys(), timeMs, smoothing, puppetHalfHeight(puppet));
+        }
         AnchorHistory history = anchors.get(id);
         ClientLevel level = mc.level;
         Entity e = level == null ? null : level.getEntities().get(id);
@@ -856,6 +904,11 @@ public final class ReplaySession {
     /** An entity's anchor at a replay time, only when it was seen then (null when that moment is not known yet). */
     @Nullable
     public double[] anchorSeen(UUID id, double timeMs, double smoothing) {
+        com.wendify.rewatch.timeline.Actor puppet = puppetActor(id);
+        if (puppet != null) {
+            // A puppet's place is known at every time, seen or not.
+            return PuppetPlaces.anchor(puppet.move().keys(), timeMs, smoothing, puppetHalfHeight(puppet));
+        }
         double[] anchor = anchor(id, timeMs, smoothing);
         AnchorHistory history = anchors.get(id);
         return history != null && history.saw(timeMs) ? anchor : null;
@@ -966,12 +1019,37 @@ public final class ReplaySession {
         if (level == null) {
             return null;
         }
+        com.wendify.rewatch.timeline.Actor puppet = puppetActor(id);
+        if (puppet != null) {
+            // The moment being drawn, as the actors are placed for it (end of the last tick to end of this one).
+            if (puppet.puppet != null && puppet.puppet.dimension() != null
+                    && !puppet.puppet.dimension().equals(level.dimension().location().toString())) {
+                return null;
+            }
+            return PuppetPlaces.locate(puppet.move().keys(), timeMs() - TICK_MS + partialTick * TICK_MS,
+                    puppetHalfHeight(puppet));
+        }
         Entity e = level.getEntities().get(id);
         if (e == null) {
             return null;
         }
         Vec3 p = e.getPosition(partialTick);
         return new double[] {p.x, p.y + e.getBbHeight() * 0.5, p.z};
+    }
+
+    /** Half a puppet's height, the height its anchor sits at: its entity's if it is in the world, else its type's. */
+    private double puppetHalfHeight(com.wendify.rewatch.timeline.Actor puppet) {
+        ClientLevel level = mc.level;
+        Entity e = level == null ? null : level.getEntities().get(puppet.entity);
+        if (e != null && !e.isRemoved()) {
+            return e.getBbHeight() * 0.5;
+        }
+        if (puppet.puppet == null) {
+            return 0.9;
+        }
+        double height = net.minecraft.world.entity.EntityType.byString(puppet.puppet.type())
+                .map(t -> (double) t.getDimensions().height()).orElse(1.8);
+        return height * (puppet.puppet.baby() && !puppet.puppet.isPlayer() ? 0.5 : 1.0) * 0.5;
     }
 
     public static String formatTime(double ms) {

@@ -32,7 +32,7 @@ public final class TimelineJson {
 
     public static String write(Project project) {
         JsonObject root = new JsonObject();
-        boolean actors = project.timelines().stream().anyMatch(t -> !t.actors().isEmpty());
+        boolean actors = project.timelines().stream().anyMatch(t -> !t.actors().isEmpty() || !t.voices().isEmpty());
         root.addProperty("format", actors ? FORMAT_ACTORS : FORMAT);
         root.addProperty("active", project.active());
         JsonArray list = new JsonArray();
@@ -194,6 +194,31 @@ public final class TimelineJson {
         if (!t.actors().isEmpty()) {
             o.add("actors", ActorJson.write(t));
         }
+        if (!t.voices().isEmpty()) {
+            JsonArray voices = new JsonArray();
+            for (VoiceLine v : t.voices()) {
+                JsonObject j = new JsonObject();
+                j.addProperty("id", v.id);
+                j.addProperty("file", v.file);
+                j.addProperty("name", v.name);
+                j.addProperty("t", v.startMs);
+                j.addProperty("length", v.lengthMs);
+                if (v.trimStartMs != 0) {
+                    j.addProperty("trim", v.trimStartMs);
+                }
+                if (v.actorId >= 0) {
+                    j.addProperty("actor", v.actorId);
+                }
+                if (v.gain != 1) {
+                    j.addProperty("gain", v.gain);
+                }
+                if (v.positional) {
+                    j.addProperty("positional", true);
+                }
+                voices.add(j);
+            }
+            o.add("voices", voices);
+        }
         return o;
     }
 
@@ -313,6 +338,18 @@ public final class TimelineJson {
         }
         if (o.has("actors")) {
             ActorJson.read(o.getAsJsonArray("actors"), t);
+        }
+        if (o.has("voices")) {
+            for (JsonElement e : o.getAsJsonArray("voices")) {
+                JsonObject j = e.getAsJsonObject();
+                VoiceLine v = t.loadVoice(j.get("id").getAsInt(), j.get("file").getAsString(),
+                        j.has("name") ? j.get("name").getAsString() : j.get("file").getAsString(), j.get("t").getAsLong(),
+                        j.get("length").getAsLong());
+                v.trimStartMs = j.has("trim") ? j.get("trim").getAsLong() : 0;
+                v.actorId = j.has("actor") ? j.get("actor").getAsInt() : -1;
+                v.gain = j.has("gain") ? j.get("gain").getAsDouble() : 1;
+                v.positional = j.has("positional") && j.get("positional").getAsBoolean();
+            }
         }
         boolean anyFocus = oldEffects.stream().anyMatch(x -> x[1] != null);
         boolean anyShake = oldEffects.stream().anyMatch(x -> x[2] != null);

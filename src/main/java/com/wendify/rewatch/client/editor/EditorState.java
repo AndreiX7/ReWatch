@@ -51,6 +51,7 @@ public final class EditorState {
     /** The selected actor (its row), and a key on one of its lanes (or -1 for the actor itself). */
     private int selectedActor = -1;
     private int selectedActorKey = -1;
+    private int selectedVoice = -1;
     /** Effect lanes shown on the timeline even before they have keys (the "+ lane" button). */
     public boolean showLensLane, showShakeLane, showGradeLane;
     private boolean previewing;
@@ -268,11 +269,19 @@ public final class EditorState {
             timeline().shake().remove(selectedShakeKey);
             selectedShakeKey = -1;
             changed();
+        } else if (selectedVoice >= 0 && selectedVoice() != null) {
+            beginEdit("Delete voice line");
+            timeline().removeVoice(selectedVoice);
+            selectedVoice = -1;
+            changed();
         } else if (selectedActorKey >= 0 && selectedActor() != null) {
             beginEdit("Delete actor key");
             Actor a = selectedActor();
             a.pose().remove(selectedActorKey);
             a.hidden().remove(selectedActorKey);
+            a.move().remove(selectedActorKey);
+            a.mouth().remove(selectedActorKey);
+            a.look().remove(selectedActorKey);
             ActorKeys.removeExtra(a, selectedActorKey);
             selectedActorKey = -1;
             changed();
@@ -330,6 +339,9 @@ public final class EditorState {
         }
         if (t.grade().key(selectedGradeKey) == null) {
             selectedGradeKey = -1;
+        }
+        if (t.voice(selectedVoice) == null) {
+            selectedVoice = -1;
         }
         Actor a = t.actor(selectedActor);
         if (a == null) {
@@ -397,6 +409,17 @@ public final class EditorState {
         selectedGradeKey = -1;
         selectedActor = -1;
         selectedActorKey = -1;
+        selectedVoice = -1;
+    }
+
+    @Nullable
+    public com.wendify.rewatch.timeline.VoiceLine selectedVoice() {
+        return selectedVoice < 0 ? null : timeline().voice(selectedVoice);
+    }
+
+    public void selectVoice(int id) {
+        clearSelection();
+        selectedVoice = id;
     }
 
     // ------------------------------------------------------------------ actors
@@ -447,6 +470,161 @@ public final class EditorState {
         selectActor(a.id, k.id);
         changed();
         return k;
+    }
+
+    /**
+     * Adds a Move key at the playhead: at a given place, or (null) where the puppet is along its lane there. Returns
+     * null when there is nowhere to put it.
+     */
+    @Nullable
+    public TrackKey<com.wendify.rewatch.timeline.Xform> addMoveKeyHere(Actor a, @Nullable com.wendify.rewatch.timeline.Xform at) {
+        long t = Math.round(session.timeMs());
+        com.wendify.rewatch.timeline.Xform place = at != null ? at : com.wendify.rewatch.timeline.MoveBlend.at(a.move().keys(), t);
+        if (place == null) {
+            return null;
+        }
+        beginEdit(a.move().at(t) != null ? "Update move key" : "Add move key");
+        TrackKey<com.wendify.rewatch.timeline.Xform> k = a.move().set(t, place);
+        selectActor(a.id, k.id);
+        changed();
+        return k;
+    }
+
+    /**
+     * Puts a clip on the actor's Animation lane from the playhead, as ordinary keys, replacing the pose keys inside
+     * the clip's span. Returns the first key's id.
+     */
+    public int insertClip(Actor a, com.wendify.rewatch.timeline.Clips.Clip clip, double width, double height, boolean limbs,
+            com.wendify.rewatch.timeline.Clips.Side from) {
+        return insertClipAt(a, clip, Math.round(session.timeMs()), width, height, limbs, from);
+    }
+
+    public int insertClipAt(Actor a, com.wendify.rewatch.timeline.Clips.Clip clip, long start, double width, double height, boolean limbs,
+            com.wendify.rewatch.timeline.Clips.Side from) {
+        com.wendify.rewatch.timeline.PoseBlend.Frame f = com.wendify.rewatch.timeline.PoseBlend.at(a.pose().keys(), start);
+        com.wendify.rewatch.timeline.Pose startPose = null;
+        TrackKey<com.wendify.rewatch.timeline.Pose> before = a.pose().before(start);
+        if (f != null && before != null) {
+            startPose = before.value;
+        }
+        java.util.List<com.wendify.rewatch.timeline.Clips.Step> steps = com.wendify.rewatch.timeline.Clips.build(clip, startPose, width, height, limbs, from);
+        long end = start + steps.get(steps.size() - 1).offsetMs();
+        beginEdit("Clip: " + clip.id());
+        a.pose().keys().stream().filter(k -> k.timeMs >= start && k.timeMs <= end).map(k -> k.id).toList()
+                .forEach(a.pose()::remove);
+        int first = -1;
+        for (com.wendify.rewatch.timeline.Clips.Step st : steps) {
+            TrackKey<com.wendify.rewatch.timeline.Pose> k = a.pose().set(start + st.offsetMs(), st.pose());
+            k.easing = st.easing();
+            if (first < 0) {
+                first = k.id;
+            }
+        }
+        selectActor(a.id, first);
+        changed();
+        return first;
+    }
+
+    /**
+     * Moves a voice line, taking its speaker's mouth keys inside the line along (so lip sync stays on the words).
+     * Call inside an edit.
+     */
+    public void moveVoice(com.wendify.rewatch.timeline.VoiceLine v, long newStart) {
+        long delta = newStart - v.startMs;
+        if (delta == 0) {
+            return;
+        }
+        Actor speaker = v.speaker(timeline());
+        if (speaker != null) {
+            long from = v.startMs, to = v.endMs();
+            java.util.List<TrackKey<com.wendify.rewatch.timeline.MouthShape>> moving = speaker.mouth().keys().stream()
+                    .filter(k -> k.timeMs >= from && k.timeMs <= to).toList();
+            // Keys already where the line lands give way to the moving ones.
+            long newFrom = newStart, newTo = newStart + v.lengthMs;
+            speaker.mouth().keys().stream().filter(k -> !moving.contains(k) && k.timeMs >= newFrom && k.timeMs <= newTo)
+                    .map(k -> k.id).toList().forEach(speaker.mouth()::remove);
+            for (TrackKey<com.wendify.rewatch.timeline.MouthShape> k : moving) {
+                k.timeMs = Math.max(0, k.timeMs + delta);
+            }
+            speaker.mouth().sort();
+        }
+        v.startMs = newStart;
+        changed();
+    }
+
+    /** Adds a look key at the playhead (null look: hand the head back to the game). */
+    public TrackKey<com.wendify.rewatch.timeline.Look> addLookKeyHere(Actor a, @Nullable com.wendify.rewatch.timeline.Look look) {
+        long t = Math.round(session.timeMs());
+        beginEdit("Add look key");
+        TrackKey<com.wendify.rewatch.timeline.Look> k = a.look().set(t, look);
+        selectActor(a.id, k.id);
+        changed();
+        return k;
+    }
+
+    /** Adds a mouth key at the playhead: open when the mouth is closed there, else closed. */
+    public TrackKey<com.wendify.rewatch.timeline.MouthShape> addMouthKeyHere(Actor a) {
+        long t = Math.round(session.timeMs());
+        com.wendify.rewatch.timeline.MouthShape now = a.mouthAt(t);
+        beginEdit("Add mouth key");
+        TrackKey<com.wendify.rewatch.timeline.MouthShape> k = a.mouth().set(t, now == null || now == com.wendify.rewatch.timeline.MouthShape.CLOSED
+                ? com.wendify.rewatch.timeline.MouthShape.OPEN : com.wendify.rewatch.timeline.MouthShape.CLOSED);
+        k.easing = com.wendify.rewatch.timeline.Easing.HOLD;
+        selectActor(a.id, k.id);
+        changed();
+        return k;
+    }
+
+    /**
+     * Fills the mouth lane with talking from the playhead for a while (a varied, natural-looking pattern), replacing
+     * the mouth keys in that stretch; ends closed.
+     */
+    public void addTalking(Actor a, long durationMs, long seed) {
+        long start = Math.round(session.timeMs());
+        long end = start + durationMs;
+        beginEdit("Talk");
+        a.mouth().keys().stream().filter(k -> k.timeMs >= start && k.timeMs <= end).map(k -> k.id).toList()
+                .forEach(a.mouth()::remove);
+        java.util.Random rnd = new java.util.Random(seed);
+        com.wendify.rewatch.timeline.MouthShape last = null;
+        long t = start;
+        while (t < end) {
+            double r = rnd.nextDouble();
+            com.wendify.rewatch.timeline.MouthShape s = r < 0.32 ? com.wendify.rewatch.timeline.MouthShape.HALF
+                    : r < 0.62 ? com.wendify.rewatch.timeline.MouthShape.OPEN : r < 0.76 ? com.wendify.rewatch.timeline.MouthShape.ROUND
+                    : com.wendify.rewatch.timeline.MouthShape.CLOSED;
+            if (s != last) {
+                a.mouth().set(t, s).easing = com.wendify.rewatch.timeline.Easing.HOLD;
+                last = s;
+            }
+            // Syllables of 80 to 180 ms, with an occasional pause between words.
+            t += 80 + rnd.nextInt(100) + (s == com.wendify.rewatch.timeline.MouthShape.CLOSED && rnd.nextDouble() < 0.4 ? 150 : 0);
+        }
+        a.mouth().set(end, com.wendify.rewatch.timeline.MouthShape.CLOSED).easing = com.wendify.rewatch.timeline.Easing.HOLD;
+        changed();
+    }
+
+    /**
+     * Writes lip-sync mouth keys for a voice line onto its speaker's Mouth lane, replacing the mouth keys the line
+     * covers. Key times are relative to the start of the file.
+     */
+    public int lipSync(com.wendify.rewatch.timeline.VoiceLine v, Actor speaker, java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys) {
+        beginEdit("Lip sync");
+        long from = v.startMs, to = v.endMs();
+        speaker.mouth().keys().stream().filter(k -> k.timeMs >= from && k.timeMs <= to).map(k -> k.id).toList()
+                .forEach(speaker.mouth()::remove);
+        int n = 0;
+        for (com.wendify.rewatch.timeline.LipSync.Key k : keys) {
+            long at = v.startMs + k.timeMs() - v.trimStartMs;
+            if (at < from || at > to) {
+                continue;
+            }
+            speaker.mouth().set(at, k.shape()).easing = com.wendify.rewatch.timeline.Easing.HOLD;
+            n++;
+        }
+        speaker.mouth().set(to, com.wendify.rewatch.timeline.MouthShape.CLOSED).easing = com.wendify.rewatch.timeline.Easing.HOLD;
+        changed();
+        return n;
     }
 
     /** Adds a hide (or show) key at the playhead, the opposite of what is there now. */
@@ -635,13 +813,13 @@ public final class EditorState {
      * drop the actors if it saved the file again, so the user can go back.
      */
     private void backupOldFormat(String json) {
-        if (!json.contains("\"actors\"") || !Files.exists(file)) {
+        if (!(json.contains("\"actors\"") || json.contains("\"voices\"")) || !Files.exists(file)) {
             return;
         }
         try {
             String old = Files.readString(file, StandardCharsets.UTF_8);
             Path bak = file.resolveSibling(file.getFileName() + ".bak");
-            if (!old.contains("\"actors\"") && !Files.exists(bak)) {
+            if (!old.contains("\"actors\"") && !old.contains("\"voices\"") && !Files.exists(bak)) {
                 Files.writeString(bak, old, StandardCharsets.UTF_8);
             }
         } catch (Exception e) {

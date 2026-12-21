@@ -22,6 +22,8 @@ public final class Timeline {
     private final Track<Grade> grade = new Track<>(this);
     /** Entities this timeline animates (poses, puppets, mouths). */
     private final List<Actor> actors = new ArrayList<>();
+    /** Voice lines on the Audio lane. */
+    private final List<VoiceLine> voices = new ArrayList<>();
     /** Export range; null means the first / last keyframe (or the whole recording when there are none). */
     @Nullable
     public Long inMs;
@@ -210,6 +212,50 @@ public final class Timeline {
         return null;
     }
 
+    public List<VoiceLine> voices() {
+        return voices;
+    }
+
+    public VoiceLine addVoice(String file, String name, long startMs, long lengthMs) {
+        VoiceLine v = new VoiceLine(newId(), file, name, startMs, lengthMs);
+        voices.add(v);
+        touch();
+        return v;
+    }
+
+    /** Adds a voice line as loaded (keeps its id). */
+    public VoiceLine loadVoice(int id, String file, String name, long startMs, long lengthMs) {
+        ensureNextIdAbove(id);
+        VoiceLine v = new VoiceLine(id, file, name, startMs, lengthMs);
+        voices.add(v);
+        return v;
+    }
+
+    @Nullable
+    public VoiceLine voice(int id) {
+        for (VoiceLine v : voices) {
+            if (v.id == id) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    public boolean removeVoice(int id) {
+        boolean removed = voices.removeIf(v -> v.id == id);
+        if (removed) {
+            touch();
+        }
+        return removed;
+    }
+
+    /** Adds a puppet actor with a new UUID (fixed for good, so the camera can attach to it). */
+    public Actor addPuppet(PuppetSpec spec, String name) {
+        Actor a = addActor(java.util.UUID.randomUUID(), Actor.Kind.PUPPET, name);
+        a.puppet = spec;
+        return a;
+    }
+
     public boolean removeActor(int id) {
         boolean removed = actors.removeIf(a -> a.id == id);
         if (removed) {
@@ -324,6 +370,9 @@ public final class Timeline {
         t.markers.addAll(markers);
         for (Actor a : actors) {
             t.actors.add(a.copy(t));
+        }
+        for (VoiceLine v : voices) {
+            t.voices.add(v.copy());
         }
         t.inMs = inMs;
         t.outMs = outMs;

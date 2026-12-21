@@ -59,6 +59,14 @@ public final class WorldSnapshot {
     }
 
     public static List<Packet<?>> capture(Minecraft mc) {
+        return capture(mc, e -> true);
+    }
+
+    /**
+     * As {@link #capture(Minecraft)}, with only the entities {@code include} accepts (the replay leaves out its own
+     * client-only puppets, which are re-created from the timeline). Rides and leashes to a left-out entity go too.
+     */
+    public static List<Packet<?>> capture(Minecraft mc, java.util.function.Predicate<Entity> include) {
         ClientLevel level = mc.level;
         LocalPlayer player = mc.player;
         ClientPacketListener connection = mc.getConnection();
@@ -126,7 +134,7 @@ public final class WorldSnapshot {
 
         List<Entity> withPassengers = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity == player || entity.isRemoved()) {
+            if (entity == player || entity.isRemoved() || !include.test(entity)) {
                 continue;
             }
             out.add(addEntity(entity));
@@ -135,7 +143,7 @@ public final class WorldSnapshot {
                 out.add(spawnData);
             }
             out.addAll(entityState(entity));
-            if (!entity.getPassengers().isEmpty()) {
+            if (entity.getPassengers().stream().anyMatch(include)) {
                 withPassengers.add(entity);
             }
         }
@@ -143,7 +151,8 @@ public final class WorldSnapshot {
             out.add(new ClientboundSetPassengersPacket(vehicle));
         }
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity instanceof Leashable leashable && leashable.getLeashHolder() != null) {
+            if (entity instanceof Leashable leashable && leashable.getLeashHolder() != null
+                    && include.test(entity) && include.test(leashable.getLeashHolder())) {
                 out.add(new ClientboundSetEntityLinkPacket(entity, leashable.getLeashHolder()));
             }
         }

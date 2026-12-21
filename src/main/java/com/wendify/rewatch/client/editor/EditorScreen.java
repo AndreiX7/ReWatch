@@ -129,7 +129,7 @@ public final class EditorScreen extends Screen {
     private boolean inspectorVisible() {
         return editor.selected() != null || selectedSpeedKey() != null || editor.selectedLensKey() != null
                 || editor.selectedShakeKey() != null || editor.selectedGradeKey() != null || lensPanel
-                || editor.selectedActor() != null;
+                || editor.selectedActor() != null || editor.selectedVoice() != null;
     }
 
     /** The free camera's lens settings are shown in the inspector (when nothing is selected). */
@@ -157,7 +157,8 @@ public final class EditorScreen extends Screen {
         com.wendify.rewatch.timeline.Actor ac = editor.selectedActor();
         TrackKey<?> ak = editor.selectedActorKey();
         return (k != null ? "k" + k.id : s != null ? "s" + s.id() : l != null ? "l" + l.id : sh != null ? "h" + sh.id
-                : gr != null ? "g" + gr.id : ac != null ? "a" + ac.id + "." + (ak == null ? -1 : ak.id) : "-")
+                : gr != null ? "g" + gr.id : ac != null ? "a" + ac.id + "." + (ak == null ? -1 : ak.id)
+                : editor.selectedVoice() != null ? "v" + editor.selectedVoice().id : "-")
                 + (lensPanel ? "+lens" : "");
     }
 
@@ -207,6 +208,8 @@ public final class EditorScreen extends Screen {
             buildGradeKeyInspector(editor.selectedGradeKey());
         } else if (editor.selectedActor() != null) {
             buildActorInspector(editor.selectedActor(), editor.selectedActorKey());
+        } else if (editor.selectedVoice() != null) {
+            buildVoiceInspector(editor.selectedVoice());
         } else if (lensPanel) {
             buildLensInspector();
         }
@@ -778,11 +781,24 @@ public final class EditorScreen extends Screen {
     /** The picker's id when it chooses an entity to animate rather than one for a keyframe to follow. */
     static final int ANIMATE_PICK = Integer.MIN_VALUE;
 
+    /** What a picker that is not for a keyframe does with the chosen entity. */
+    @Nullable
+    private java.util.function.Consumer<Entity> pickerAction;
+    static final int SKIN_PICK = Integer.MIN_VALUE + 1;
+
     /** Opens the entity list to choose an entity to animate. */
     void openAnimatePicker(int y) {
+        openActionPicker(ANIMATE_PICK, y, this::animate);
+    }
+
+    private void openActionPicker(int id, int y, java.util.function.Consumer<Entity> action) {
         session.setPaused(true);
-        picker = new EntityPicker(ANIMATE_PICK, inspectorX() - EntityPicker.W - 4, Math.max(TOP_H + 4, Math.min(y, height - 200)),
-                height, this::animate);
+        pickerAction = e -> {
+            closePicker();
+            action.accept(e);
+        };
+        picker = new EntityPicker(id, inspectorX() - EntityPicker.W - 4, Math.max(TOP_H + 4, Math.min(y, height - 200)),
+                height, pickerAction);
         picker.refresh(aimedEntity(), session.isSeeking());
     }
 
@@ -1017,9 +1033,25 @@ public final class EditorScreen extends Screen {
             small("rewatch.actor.show_from_here", x + half + 2, y, half, b -> setHide(k, false), "rewatch.actor.hide.tip").selected(!hide);
             return;
         }
+        if (key != null && a.move().key(key.id) != null) {
+            buildMoveKeyInspector(a, (TrackKey<com.wendify.rewatch.timeline.Xform>) key);
+            return;
+        }
+        if (key != null && a.look().key(key.id) != null) {
+            buildLookKeyInspector(a, (TrackKey<com.wendify.rewatch.timeline.Look>) key);
+            return;
+        }
+        if (key != null && a.mouth().key(key.id) != null) {
+            buildMouthKeyInspector(a, (TrackKey<com.wendify.rewatch.timeline.MouthShape>) key);
+            return;
+        }
         // The actor itself.
         titleBarNoTime(Component.literal(a.name), Theme.ACTOR);
         int y = contentTop();
+        if (a.kind == com.wendify.rewatch.timeline.Actor.Kind.PUPPET) {
+            buildPuppetRows(a, x, y, w);
+            return;
+        }
         Entity e = actorEntity(a);
         faintLabels.add(new Label(x, y, e == null ? Component.translatable("rewatch.actor.not_here")
                 : Component.translatable("rewatch.actor.kind." + a.kind.id())));
@@ -1031,6 +1063,10 @@ public final class EditorScreen extends Screen {
         y += ROW + 2;
         smallIcon("rewatch.actor.look_at", "target", x, y, w, b -> lookAt(a), "rewatch.actor.look_at.tip");
         y += ROW + 2;
+        if (e != null) {
+            smallIcon("rewatch.actor.replace", "copy", x, y, w, b -> replaceWithPuppet(a), "rewatch.actor.replace.tip");
+            y += ROW + 2;
+        }
         if (a.kind == com.wendify.rewatch.timeline.Actor.Kind.RECORDED) {
             boolean hiddenNow = a.hiddenAt(session.timeMs());
             smallIcon(hiddenNow ? "rewatch.actor.show_here" : "rewatch.actor.hide_here", hiddenNow ? "eye" : "eye_off", x, y, w, b -> {
@@ -1039,6 +1075,10 @@ public final class EditorScreen extends Screen {
             }, "rewatch.actor.hide.tip");
             y += ROW + 2;
         }
+        small("rewatch.clip.menu", x, y, w, b -> openClipMenu(a, b.getX(), b.getY() + ROW, null, Math.round(session.timeMs())),
+                "rewatch.clip.menu.tip");
+        y += ROW + 4;
+        y = buildMouthActorRows(a, x, y, w);
         small(a.visible ? "rewatch.actor.edits_on" : "rewatch.actor.edits_off", x, y, w, b -> {
             editor.beginEdit(a.visible ? "Hide edits" : "Show edits");
             a.visible = !a.visible;
@@ -1080,6 +1120,606 @@ public final class EditorScreen extends Screen {
         CameraPose now = session.camera().currentPose();
         session.camera().force(new CameraPose(cx, cy, cz, camYaw, camPitch, 0, now.fov()));
         session.camera().release();
+    }
+
+    // ------------------------------------------------------------------ puppets
+
+    private static final String[] PUPPET_TYPES = {"minecraft:player", "minecraft:zombie", "minecraft:skeleton",
+            "minecraft:creeper", "minecraft:villager", "minecraft:pillager", "minecraft:piglin", "minecraft:enderman",
+            "minecraft:iron_golem", "minecraft:wolf", "minecraft:pig", "minecraft:cow", "minecraft:horse",
+            "minecraft:warden", "minecraft:wither", "minecraft:ender_dragon"};
+
+    private void openPuppetMenu(int x, int y) {
+        ContextMenu menu = new ContextMenu(x, y);
+        for (String type : PUPPET_TYPES) {
+            menu.addLiteral(typeName(type), false, () -> newPuppet(type));
+        }
+        menu.addLiteral(Component.translatable("rewatch.puppet.other_type"), false, () -> minecraft.setScreen(new TextPromptScreen(this,
+                Component.translatable("rewatch.puppet.other_type"), "minecraft:", id -> {
+            net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(id.trim());
+            if (rl != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(rl)) {
+                newPuppet(rl.toString());
+            } else {
+                flash(Component.translatable("rewatch.puppet.unknown_type", id));
+            }
+        })));
+        menu.fitTo(width, height);
+        contextMenu = menu;
+    }
+
+    private static Component typeName(String type) {
+        net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(type);
+        if (rl == null) {
+            return Component.literal(type);
+        }
+        return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(rl)
+                .map(t -> (Component) t.getDescription()).orElse(Component.literal(type));
+    }
+
+    /** Where the camera looks, on the ground (or 4 blocks ahead), facing back at the camera. */
+    private com.wendify.rewatch.timeline.Xform lookPlace() {
+        CameraPose cam = session.camera().currentPose();
+        double yaw = Math.toRadians(cam.yaw()), pitch = Math.toRadians(cam.pitch());
+        net.minecraft.world.phys.Vec3 from = new net.minecraft.world.phys.Vec3(cam.x(), cam.y(), cam.z());
+        net.minecraft.world.phys.Vec3 dir = new net.minecraft.world.phys.Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch),
+                Math.cos(yaw) * Math.cos(pitch));
+        net.minecraft.world.phys.Vec3 at = from.add(dir.scale(4));
+        if (mc().level != null) {
+            net.minecraft.world.phys.BlockHitResult hit = mc().level.clip(new net.minecraft.world.level.ClipContext(from,
+                    from.add(dir.scale(48)), net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, net.minecraft.world.phys.shapes.CollisionContext.empty()));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                at = hit.getLocation();
+            }
+        }
+        float face = (float) net.minecraft.util.Mth.wrapDegrees(cam.yaw() + 180);
+        return new com.wendify.rewatch.timeline.Xform(at.x, at.y, at.z, face, face, 0);
+    }
+
+    private void newPuppet(String type) {
+        if (mc().level == null) {
+            return;
+        }
+        com.wendify.rewatch.timeline.PuppetSpec spec = new com.wendify.rewatch.timeline.PuppetSpec(type,
+                mc().level.dimension().location().toString(), null, null, java.util.Map.of(), false, false, true);
+        String name = typeName(type).getString();
+        editor.beginEdit("New puppet");
+        com.wendify.rewatch.timeline.Actor a = editor.timeline().addPuppet(spec, name);
+        a.move().set(Math.round(session.timeMs()), lookPlace());
+        editor.selectActor(a.id, -1);
+        editor.changed();
+        flash(Component.translatable("rewatch.puppet.created", name));
+        rebuild();
+    }
+
+    /** A puppet that looks like the entity and stands where it is, with the entity hidden from here. */
+    private void replaceWithPuppet(com.wendify.rewatch.timeline.Actor a) {
+        Entity e = actorEntity(a);
+        if (e == null || mc().level == null) {
+            return;
+        }
+        String type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+        com.wendify.rewatch.timeline.PuppetSpec.Skin skin = e instanceof net.minecraft.client.player.AbstractClientPlayer p
+                ? com.wendify.rewatch.actor.SkinSources.fromPlayer(p) : null;
+        String look = e instanceof net.minecraft.world.entity.player.Player ? null : com.wendify.rewatch.actor.PuppetLook.capture(e);
+        java.util.Map<String, String> gear = new java.util.LinkedHashMap<>();
+        if (e instanceof net.minecraft.world.entity.LivingEntity l) {
+            for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                net.minecraft.world.item.ItemStack st = l.getItemBySlot(slot);
+                if (!st.isEmpty() && slot.getType() != net.minecraft.world.entity.EquipmentSlot.Type.ANIMAL_ARMOR) {
+                    gear.put(slot.getName(), net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).toString());
+                }
+            }
+        }
+        boolean baby = e instanceof net.minecraft.world.entity.LivingEntity l && l.isBaby();
+        com.wendify.rewatch.timeline.PuppetSpec spec = new com.wendify.rewatch.timeline.PuppetSpec(type,
+                mc().level.dimension().location().toString(), skin, look, gear, e instanceof net.minecraft.world.entity.player.Player,
+                baby, true);
+        long t = Math.round(session.timeMs());
+        float pt = mc().getTimer().getGameTimeDeltaPartialTick(false);
+        float body = e instanceof net.minecraft.world.entity.LivingEntity l ? net.minecraft.util.Mth.rotLerp(pt, l.yBodyRotO, l.yBodyRot) : e.getYRot();
+        float head = e.getYHeadRot();
+        editor.beginEdit("Replace with puppet");
+        com.wendify.rewatch.timeline.Actor p = editor.timeline().addPuppet(spec, a.name);
+        double px = net.minecraft.util.Mth.lerp(pt, e.xo, e.getX()), py = net.minecraft.util.Mth.lerp(pt, e.yo, e.getY()),
+                pz = net.minecraft.util.Mth.lerp(pt, e.zo, e.getZ());
+        // Where it is seen: a pinned pose moves it.
+        com.wendify.rewatch.actor.ActorDirector.Resolved seen = com.wendify.rewatch.actor.ActorDirector.get(e);
+        if (seen != null && seen.pose() != null && seen.pose().pinned()) {
+            double[] at = com.wendify.rewatch.timeline.PoseBlend.pinPlace(seen.pose(), px, py, pz, body);
+            head += (float) at[3] - body;
+            px = at[0];
+            py = at[1];
+            pz = at[2];
+            body = (float) at[3];
+        }
+        p.move().set(t, new com.wendify.rewatch.timeline.Xform(px, py, pz, body, head, e.getXRot()));
+        TrackKey<Boolean> hide = a.hidden().set(t, true);
+        hide.easing = Easing.HOLD;
+        editor.selectActor(p.id, -1);
+        editor.changed();
+        flash(Component.translatable("rewatch.puppet.replaced", a.name));
+        rebuild();
+    }
+
+    private void editSpec(com.wendify.rewatch.timeline.Actor a, String what,
+            java.util.function.UnaryOperator<com.wendify.rewatch.timeline.PuppetSpec> change) {
+        com.wendify.rewatch.timeline.PuppetSpec after = change.apply(a.puppet);
+        if (!after.equals(a.puppet)) {
+            editor.beginEdit(what);
+            a.puppet = after;
+            editor.changed();
+        }
+        rebuild();
+    }
+
+    private void buildPuppetRows(com.wendify.rewatch.timeline.Actor a, int x, int y, int w) {
+        com.wendify.rewatch.timeline.PuppetSpec spec = a.puppet;
+        int half = (w - 2) / 2;
+        faintLabels.add(new Label(x, y, Component.translatable("rewatch.puppet.kind", typeName(spec.type()))));
+        y += 12;
+        smallIcon("rewatch.puppet.rename", "edit", x, y, half, b -> minecraft.setScreen(new TextPromptScreen(this,
+                Component.translatable("rewatch.puppet.rename"), a.name, name -> {
+            if (!name.isBlank() && !name.trim().equals(a.name)) {
+                editor.beginEdit("Rename puppet");
+                a.name = name.trim();
+                editor.changed();
+            }
+        })), null);
+        smallIcon("rewatch.actor.look_at", "target", x + half + 2, y, half, b -> lookAt(a), "rewatch.actor.look_at.tip");
+        y += ROW + 2;
+        smallIcon("rewatch.puppet.move_here", "path", x, y, w, b -> {
+            com.wendify.rewatch.timeline.Xform cur = com.wendify.rewatch.timeline.MoveBlend.at(a.move().keys(), session.timeMs());
+            com.wendify.rewatch.timeline.Xform at = lookPlace();
+            if (cur != null && Math.hypot(at.x() - cur.x(), at.z() - cur.z()) > 0.3) {
+                // Arrive facing the way it walked.
+                float travel = (float) Math.toDegrees(Math.atan2(-(at.x() - cur.x()), at.z() - cur.z()));
+                at = new com.wendify.rewatch.timeline.Xform(at.x(), at.y(), at.z(), travel, travel, 0);
+            }
+            editor.addMoveKeyHere(a, at);
+            rebuild();
+        }, "rewatch.puppet.move_here.tip");
+        y += ROW + 2;
+        smallIcon("rewatch.actor.add_pose", "plus", x, y, w, b -> {
+            editor.addPoseKeyHere(a);
+            rebuild();
+        }, "rewatch.actor.add_pose.tip");
+        y += ROW + 2;
+        small("rewatch.clip.menu", x, y, w, b -> openClipMenu(a, b.getX(), b.getY() + ROW, null, Math.round(session.timeMs())),
+                "rewatch.clip.menu.tip");
+        y += ROW + 4;
+        y = buildMouthActorRows(a, x, y, w);
+        if (spec.isPlayer() && section("puppet_skin", "rewatch.puppet.section.skin", x, y, w)) {
+            y += SECTION_OPEN;
+            com.wendify.rewatch.timeline.PuppetSpec.Skin skin = spec.skin();
+            Component now = skin == null ? Component.translatable("rewatch.puppet.skin.default")
+                    : skin.file() != null ? Component.translatable("rewatch.puppet.skin.file", skin.file())
+                    : Component.translatable("rewatch.puppet.skin.of", skin.name() == null ? "?" : skin.name());
+            faintLabels.add(new Label(x, y, now));
+            y += 12;
+            small("rewatch.puppet.skin.copy", x, y, half, b -> openActionPicker(SKIN_PICK, b.getY(), ent -> {
+                if (ent instanceof net.minecraft.client.player.AbstractClientPlayer pl) {
+                    editSpec(a, "Copy skin", s -> s.withSkin(com.wendify.rewatch.actor.SkinSources.fromPlayer(pl)));
+                } else {
+                    flash(Component.translatable("rewatch.puppet.skin.not_player"));
+                }
+            }), "rewatch.puppet.skin.copy.tip");
+            small("rewatch.puppet.skin.lookup", x + half + 2, y, half, b -> minecraft.setScreen(new TextPromptScreen(this,
+                    Component.translatable("rewatch.puppet.skin.lookup.title"), skin != null && skin.name() != null ? skin.name() : "", name -> {
+                if (name.isBlank()) {
+                    return;
+                }
+                flash(Component.translatable("rewatch.puppet.skin.looking", name.trim()));
+                com.wendify.rewatch.actor.SkinSources.lookUp(name.trim()).whenCompleteAsync((found, err) -> {
+                    if (err != null) {
+                        Throwable cause = err.getCause() != null ? err.getCause() : err;
+                        flash(Component.translatable("rewatch.puppet.skin.lookup_failed", String.valueOf(cause.getMessage())));
+                    } else {
+                        editSpec(a, "Skin by name", s -> s.withSkin(found));
+                    }
+                }, minecraft);
+            })), "rewatch.puppet.skin.lookup.tip");
+            y += ROW + 2;
+            small("rewatch.puppet.skin.png", x, y, half, b -> pickSkinFile(a), "rewatch.puppet.skin.png.tip");
+            boolean slim = skin != null && skin.slim();
+            small(slim ? "rewatch.puppet.skin.slim" : "rewatch.puppet.skin.wide", x + half + 2, y, half, b -> {
+                com.wendify.rewatch.timeline.PuppetSpec.Skin sk = spec.skin() != null ? spec.skin()
+                        : new com.wendify.rewatch.timeline.PuppetSpec.Skin(null, null, null, null, null, false);
+                editSpec(a, "Arm width", s -> s.withSkin(new com.wendify.rewatch.timeline.PuppetSpec.Skin(sk.file(), sk.profileId(),
+                        sk.textures(), sk.signature(), sk.name(), !sk.slim())));
+            }, "rewatch.puppet.skin.arms.tip");
+            y += ROW + 4;
+        } else if (spec.isPlayer()) {
+            y += SECTION_CLOSED;
+        }
+        if (section("puppet_look", "rewatch.puppet.section.look", x, y, w)) {
+            y += SECTION_OPEN;
+            Toggle name = new Toggle(x, y, Component.translatable("rewatch.puppet.show_name"), spec.showName(),
+                    on -> editSpec(a, "Name tag", s -> s.withShowName(on)));
+            addRenderableWidget(name);
+            y += 16;
+            Toggle walk = new Toggle(x, y, Component.translatable("rewatch.puppet.walk"), spec.walkFromPath(),
+                    on -> editSpec(a, "Walk with path", s -> s.withWalkFromPath(on)));
+            walk.setTooltip(tip("rewatch.puppet.walk.tip", null));
+            addRenderableWidget(walk);
+            y += 16;
+            if (!spec.isPlayer()) {
+                Toggle baby = new Toggle(x, y, Component.translatable("rewatch.puppet.baby"), spec.baby(),
+                        on -> editSpec(a, "Baby", s -> s.withBaby(on)));
+                addRenderableWidget(baby);
+                y += 16;
+            }
+            String hand = spec.gear().getOrDefault("mainhand", "");
+            small(hand.isEmpty() ? "rewatch.puppet.hand.empty" : "rewatch.puppet.hand", x, y, w, b -> minecraft.setScreen(new TextPromptScreen(this,
+                    Component.translatable("rewatch.puppet.hand.title"), hand.isEmpty() ? "minecraft:" : hand, id -> {
+                java.util.Map<String, String> gear = new java.util.LinkedHashMap<>(spec.gear());
+                net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(id.trim());
+                if (id.isBlank() || "minecraft:".equals(id.trim())) {
+                    gear.remove("mainhand");
+                } else if (rl != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(rl)) {
+                    gear.put("mainhand", rl.toString());
+                } else {
+                    flash(Component.translatable("rewatch.puppet.unknown_item", id));
+                    return;
+                }
+                editSpec(a, "Hand item", s -> s.withGear(gear));
+            })), "rewatch.puppet.hand.tip");
+            y += ROW + 4;
+        } else {
+            y += SECTION_CLOSED;
+        }
+        add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.puppet.remove"), "trash", StudioButton.Style.DANGER, b -> {
+            editor.beginEdit("Remove puppet");
+            editor.timeline().removeActor(a.id);
+            editor.clearSelection();
+            editor.changed();
+            rebuild();
+        }), null, null);
+    }
+
+    private void pickSkinFile(com.wendify.rewatch.timeline.Actor a) {
+        String picked;
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            org.lwjgl.PointerBuffer filters = stack.mallocPointer(1);
+            filters.put(stack.UTF8("*.png"));
+            filters.flip();
+            picked = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
+                    Component.translatable("rewatch.puppet.skin.png").getString(), null, filters, "PNG", false);
+        }
+        if (picked == null || picked.isBlank()) {
+            return;
+        }
+        try {
+            com.wendify.rewatch.timeline.PuppetSpec.Skin skin = com.wendify.rewatch.actor.SkinSources.importPng(
+                    java.nio.file.Path.of(picked), com.wendify.rewatch.actor.SkinSources.assetsDir());
+            boolean slim = a.puppet.skin() != null && a.puppet.skin().slim();
+            editSpec(a, "Skin file", s -> s.withSkin(new com.wendify.rewatch.timeline.PuppetSpec.Skin(skin.file(), null, null, null,
+                    skin.name(), slim || skin.slim())));
+        } catch (Exception ex) {
+            flash(Component.translatable("rewatch.puppet.skin.png_failed", String.valueOf(ex.getMessage())));
+        }
+    }
+
+    private static com.wendify.rewatch.timeline.Xform xf(TrackKey<com.wendify.rewatch.timeline.Xform> k) {
+        return k.value == null ? new com.wendify.rewatch.timeline.Xform(0, 0, 0, 0, 0, 0) : k.value;
+    }
+
+    private void editMove(TrackKey<com.wendify.rewatch.timeline.Xform> k, String what,
+            java.util.function.UnaryOperator<com.wendify.rewatch.timeline.Xform> change) {
+        com.wendify.rewatch.timeline.Xform after = change.apply(xf(k));
+        if (!after.equals(k.value)) {
+            editor.beginEdit(what);
+            k.value = after;
+            editor.changed();
+        }
+    }
+
+    private void buildMoveKeyInspector(com.wendify.rewatch.timeline.Actor a, TrackKey<com.wendify.rewatch.timeline.Xform> k) {
+        trackTitleBar("rewatch.inspector.title.move", Theme.ACTOR, k, a.move(), "move key");
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = contentTop();
+        int third = (w - 4) / 3, half = (w - 2) / 2;
+        y = trackKeyRows(k, a.move(), x, y, w, "move key");
+        smallIcon("rewatch.puppet.put_here", "target", x, y, half, b -> {
+            com.wendify.rewatch.timeline.Xform at = lookPlace();
+            editMove(k, "Move puppet", v -> v.withPlace(at.x(), at.y(), at.z()));
+            rebuild();
+        }, "rewatch.puppet.put_here.tip");
+        smallIcon("rewatch.puppet.face_camera", "camera", x + half + 2, y, half, b -> {
+            CameraPose cam = session.camera().currentPose();
+            com.wendify.rewatch.timeline.Xform v = xf(k);
+            float face = (float) Math.toDegrees(Math.atan2(-(cam.x() - v.x()), cam.z() - v.z()));
+            editMove(k, "Turn puppet", o -> new com.wendify.rewatch.timeline.Xform(o.x(), o.y(), o.z(), face, face, o.pitch()));
+            rebuild();
+        }, "rewatch.puppet.face_camera.tip");
+        y += ROW + 4;
+        for (int i = 0; i < 3; i++) {
+            faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.literal("XYZ".substring(i, i + 1))));
+        }
+        y += 10;
+        fields.add(new NumberField(x, y, third, "", 0, () -> xf(k).x(), v -> editMove(k, "Move puppet", o -> o.withPlace(v, o.y(), o.z())), 2));
+        fields.add(new NumberField(x + third + 2, y, third, "", 0, () -> xf(k).y(), v -> editMove(k, "Move puppet", o -> o.withPlace(o.x(), v, o.z())), 2));
+        fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> xf(k).z(), v -> editMove(k, "Move puppet", o -> o.withPlace(o.x(), o.y(), v)), 2));
+        y += 17;
+        String[] names = {"rewatch.puppet.body_yaw", "rewatch.puppet.head_yaw", "rewatch.inspector.pitch"};
+        for (int i = 0; i < 3; i++) {
+            faintLabels.add(new Label(x + i * (third + 2) + 1, y, Component.translatable(names[i])));
+        }
+        y += 10;
+        fields.add(new NumberField(x, y, third, "", 0, () -> xf(k).yaw(), v -> editMove(k, "Turn puppet",
+                o -> new com.wendify.rewatch.timeline.Xform(o.x(), o.y(), o.z(), (float) v, o.headYaw(), o.pitch())), 1));
+        fields.add(new NumberField(x + third + 2, y, third, "", 0, () -> xf(k).headYaw(), v -> editMove(k, "Turn head",
+                o -> new com.wendify.rewatch.timeline.Xform(o.x(), o.y(), o.z(), o.yaw(), (float) v, o.pitch())), 1));
+        fields.add(new NumberField(x + 2 * (third + 2), y, third, "", 0, () -> xf(k).pitch(), v -> editMove(k, "Tilt head",
+                o -> new com.wendify.rewatch.timeline.Xform(o.x(), o.y(), o.z(), o.yaw(), o.headYaw(), (float) Math.max(-90, Math.min(90, v)))), 1));
+        y += 18;
+    }
+
+    // ------------------------------------------------------------------ voice lines
+
+    private void importVoice() {
+        String picked;
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            org.lwjgl.PointerBuffer filters = stack.mallocPointer(1);
+            filters.put(stack.UTF8("*.wav"));
+            filters.flip();
+            picked = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
+                    Component.translatable("rewatch.voice.import").getString(), null, filters, "WAV", false);
+        }
+        if (picked == null || picked.isBlank()) {
+            return;
+        }
+        try {
+            editor.beginEdit("Add voice line");
+            com.wendify.rewatch.timeline.VoiceLine v = com.wendify.rewatch.actor.VoiceAssets.importWav(editor.timeline(),
+                    java.nio.file.Path.of(picked), Math.round(session.timeMs()));
+            com.wendify.rewatch.timeline.Actor sel = editor.selectedActor();
+            if (sel != null) {
+                v.actorId = sel.id;
+            }
+            editor.selectVoice(v.id);
+            editor.changed();
+            rebuild();
+        } catch (Exception ex) {
+            flash(Component.translatable("rewatch.voice.import_failed", String.valueOf(ex.getMessage())));
+        }
+    }
+
+    private void buildVoiceInspector(com.wendify.rewatch.timeline.VoiceLine v) {
+        titleBar(Component.translatable("rewatch.inspector.title.voice"), Theme.MOUTH, () -> v.startMs / 1000.0, val -> {
+            long t = Math.max(0, Math.min(session.durationMs(), Math.round(val * 1000)));
+            if (t != v.startMs) {
+                editor.beginEdit("Move voice line");
+                editor.moveVoice(v, t);
+            }
+        });
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12, half = (w - 2) / 2;
+        int y = contentTop();
+        faintLabels.add(new Label(x, y, Component.literal(font.plainSubstrByWidth(v.name + "  " + String.format(Locale.ROOT, "%.1f s", v.lengthMs / 1000.0), w))));
+        y += 12;
+        smallIcon("rewatch.puppet.rename", "edit", x, y, half, b -> minecraft.setScreen(new TextPromptScreen(this,
+                Component.translatable("rewatch.puppet.rename"), v.name, name -> {
+            if (!name.isBlank()) {
+                editor.beginEdit("Rename voice line");
+                v.name = name.trim();
+                editor.changed();
+            }
+        })), null);
+        smallIcon("rewatch.inspector.go_to", "target", x + half + 2, y, half, b -> session.seek(v.startMs), null);
+        y += ROW + 4;
+        // Who says it: cycles through the actors.
+        java.util.List<com.wendify.rewatch.timeline.Actor> actors = editor.timeline().actors();
+        com.wendify.rewatch.timeline.Actor speaker = v.speaker(editor.timeline());
+        add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.voice.speaker",
+                speaker == null ? Component.translatable("rewatch.voice.nobody") : Component.literal(speaker.name)), null,
+                StudioButton.Style.NORMAL, b -> {
+            ContextMenu menu = new ContextMenu(b.getX(), b.getY() + ROW);
+            menu.addLiteral(Component.translatable("rewatch.voice.nobody"), speaker == null, () -> setSpeaker(v, -1));
+            for (com.wendify.rewatch.timeline.Actor a : actors) {
+                menu.addLiteral(Component.literal(a.name), speaker == a, () -> setSpeaker(v, a.id));
+            }
+            menu.fitTo(width, height);
+            contextMenu = menu;
+        }).dropdown(), "rewatch.voice.speaker.tip", null);
+        y += ROW + 2;
+        small("rewatch.voice.lip_sync", x, y, w, b -> {
+            com.wendify.rewatch.timeline.Actor who = v.speaker(editor.timeline());
+            if (who == null) {
+                flash(Component.translatable("rewatch.voice.need_speaker"));
+                return;
+            }
+            try {
+                com.wendify.rewatch.timeline.WavReader.Audio audio = com.wendify.rewatch.actor.VoiceAssets.load(v);
+                java.util.List<com.wendify.rewatch.timeline.LipSync.Key> keys = com.wendify.rewatch.timeline.LipSync.analyse(audio.mono(), audio.sampleRate());
+                int n = editor.lipSync(v, who, keys);
+                flash(Component.translatable("rewatch.voice.lip_synced", n, who.name));
+            } catch (Exception ex) {
+                flash(Component.translatable("rewatch.voice.import_failed", String.valueOf(ex.getMessage())));
+            }
+            rebuild();
+        }, "rewatch.voice.lip_sync.tip");
+        y += ROW + 4;
+        fields.add(new NumberField(x, y, half, "rewatch.voice.gain", labelWidth("rewatch.voice.gain"), () -> v.gain, val -> {
+            editor.beginEdit("Voice volume");
+            v.gain = Math.max(0, Math.min(2, val));
+            editor.changed();
+        }, 2));
+        Toggle pos = new Toggle(x + half + 4, y, Component.translatable("rewatch.voice.positional"), v.positional, on -> {
+            editor.beginEdit("Voice position");
+            v.positional = on;
+            editor.changed();
+            rebuild();
+        });
+        pos.setTooltip(tip("rewatch.voice.positional.tip", null));
+        addRenderableWidget(pos);
+        y += 18;
+    }
+
+    private void setSpeaker(com.wendify.rewatch.timeline.VoiceLine v, int actorId) {
+        if (v.actorId != actorId) {
+            editor.beginEdit("Voice speaker");
+            v.actorId = actorId;
+            editor.changed();
+        }
+        rebuild();
+    }
+
+    // ------------------------------------------------------------------ mouth
+
+    private static final com.wendify.rewatch.timeline.MouthShape[] SHAPES = com.wendify.rewatch.timeline.MouthShape.values();
+
+    private void buildMouthKeyInspector(com.wendify.rewatch.timeline.Actor a, TrackKey<com.wendify.rewatch.timeline.MouthShape> k) {
+        trackTitleBar("rewatch.inspector.title.mouth", Theme.MOUTH, k, a.mouth(), "mouth key");
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12;
+        int y = contentTop();
+        int half = (w - 2) / 2;
+        for (int i = 0; i < SHAPES.length; i++) {
+            com.wendify.rewatch.timeline.MouthShape shape = SHAPES[i];
+            small("rewatch.mouth." + shape.name().toLowerCase(java.util.Locale.ROOT), x + (i % 2) * (half + 2), y + (i / 2) * (ROW + 2), half,
+                    b -> setMouth(k, shape), "rewatch.mouth.shape.tip").selected(k.value == shape);
+        }
+        small("rewatch.mouth.none", x + (SHAPES.length % 2) * (half + 2), y + (SHAPES.length / 2) * (ROW + 2), half,
+                b -> setMouth(k, null), "rewatch.mouth.none.tip").selected(k.value == null);
+        y += ((SHAPES.length + 2) / 2) * (ROW + 2) + 4;
+        y = buildMouthStyleRows(a, x, y, w);
+    }
+
+    private void setMouth(TrackKey<com.wendify.rewatch.timeline.MouthShape> k, @Nullable com.wendify.rewatch.timeline.MouthShape shape) {
+        if (k.value != shape) {
+            editor.beginEdit("Mouth shape");
+            k.value = shape;
+            editor.changed();
+        }
+        rebuild();
+    }
+
+    private int buildMouthStyleRows(com.wendify.rewatch.timeline.Actor a, int x, int y, int w) {
+        if (!section("mouth_style", "rewatch.mouth.section.style", x, y, w)) {
+            return y + SECTION_CLOSED;
+        }
+        y += SECTION_OPEN;
+        com.wendify.rewatch.timeline.MouthStyle[] styles = com.wendify.rewatch.timeline.MouthStyle.values();
+        for (int i = 0; i < styles.length; i++) {
+            com.wendify.rewatch.timeline.MouthStyle st = styles[i];
+            int bx = x + (w + 2) * i / styles.length, bw = x + (w + 2) * (i + 1) / styles.length - 2 - bx;
+            small("rewatch.mouth.style." + st.id(), bx, y, bw, b -> {
+                if (a.mouthStyle != st) {
+                    editor.beginEdit("Mouth style");
+                    a.mouthStyle = st;
+                    editor.changed();
+                }
+                rebuild();
+            }, "rewatch.mouth.style." + st.id() + ".tip").selected(a.mouthStyle == st);
+        }
+        return y + ROW + 4;
+    }
+
+    private void buildLookKeyInspector(com.wendify.rewatch.timeline.Actor a, TrackKey<com.wendify.rewatch.timeline.Look> k) {
+        trackTitleBar("rewatch.inspector.title.look", Theme.ACTOR, k, a.look(), "look key");
+        int x = inspectorX() + 6, w = INSPECTOR_W - 12, half = (w - 2) / 2;
+        int y = contentTop();
+        y = trackKeyRows(k, a.look(), x, y, w, "look key");
+        com.wendify.rewatch.timeline.Look v = k.value;
+        com.wendify.rewatch.timeline.Actor target = v != null && v.target() == com.wendify.rewatch.timeline.Look.Target.ACTOR
+                ? editor.timeline().actor(v.actorId()) : null;
+        Component now = v == null ? Component.translatable("rewatch.look.none")
+                : v.target() == com.wendify.rewatch.timeline.Look.Target.CAMERA ? Component.translatable("rewatch.look.camera")
+                : Component.literal(target == null ? "?" : target.name);
+        add(new StudioButton(x, y, w, ROW, Component.translatable("rewatch.look.at", now), null, StudioButton.Style.NORMAL, b -> {
+            ContextMenu menu = new ContextMenu(b.getX(), b.getY() + ROW);
+            double weight = v == null ? 1 : v.weight();
+            menu.addLiteral(Component.translatable("rewatch.look.camera"), v != null && v.target() == com.wendify.rewatch.timeline.Look.Target.CAMERA,
+                    () -> setLook(k, new com.wendify.rewatch.timeline.Look(com.wendify.rewatch.timeline.Look.Target.CAMERA, -1, weight)));
+            for (com.wendify.rewatch.timeline.Actor o : editor.timeline().actors()) {
+                if (o != a) {
+                    menu.addLiteral(Component.literal(o.name), target == o,
+                            () -> setLook(k, new com.wendify.rewatch.timeline.Look(com.wendify.rewatch.timeline.Look.Target.ACTOR, o.id, weight)));
+                }
+            }
+            menu.addLiteral(Component.translatable("rewatch.look.none"), v == null, () -> setLook(k, null));
+            menu.fitTo(width, height);
+            contextMenu = menu;
+        }).dropdown(), "rewatch.look.at.tip", null);
+        y += ROW + 4;
+        if (v != null) {
+            fields.add(new NumberField(x, y, w, "rewatch.look.amount", labelWidth("rewatch.look.amount"), () -> k.value == null ? 0 : k.value.weight() * 100,
+                    val -> {
+                        if (k.value != null) {
+                            setLook(k, k.value.withWeight(Math.max(0, Math.min(100, val)) / 100));
+                        }
+                    }, 0));
+            y += 18;
+        }
+    }
+
+    private void setLook(TrackKey<com.wendify.rewatch.timeline.Look> k, @Nullable com.wendify.rewatch.timeline.Look look) {
+        if (!java.util.Objects.equals(k.value, look)) {
+            editor.beginEdit("Look target");
+            k.value = look;
+            editor.changed();
+        }
+        rebuild();
+    }
+
+    // ------------------------------------------------------------------ clips
+
+    /** The clip menu for an actor; directional clips use the side a hit came from (FRONT when unknown). */
+    void openClipMenu(com.wendify.rewatch.timeline.Actor a, int x, int y, @Nullable Float fromYaw, long at) {
+        Entity e = actorEntity(a);
+        if (e == null) {
+            flash(Component.translatable("rewatch.clip.no_entity"));
+            return;
+        }
+        java.util.List<String> parts = partsOf(e);
+        boolean limbs = parts.contains("right_arm") && parts.contains("right_leg");
+        com.wendify.rewatch.timeline.Clips.Side side = fromYaw == null ? com.wendify.rewatch.timeline.Clips.Side.FRONT
+                : com.wendify.rewatch.timeline.Clips.Side.of(fromYaw, e instanceof net.minecraft.world.entity.LivingEntity l ? l.yBodyRot : e.getYRot());
+        ContextMenu menu = new ContextMenu(x, y);
+        for (com.wendify.rewatch.timeline.Clips.Clip clip : com.wendify.rewatch.timeline.Clips.Clip.values()) {
+            if (clip.needsLimbs() && !limbs) {
+                continue;
+            }
+            Component label = Component.translatable("rewatch.clip." + clip.id());
+            if (clip.directional() && fromYaw != null) {
+                label = Component.translatable("rewatch.clip.from", label,
+                        Component.translatable("rewatch.clip.side." + side.name().toLowerCase(java.util.Locale.ROOT)));
+            }
+            menu.addLiteral(label, false, () -> {
+                editor.insertClipAt(a, clip, at, e.getBbWidth(), e.getBbHeight(), limbs, side);
+                rebuild();
+            });
+        }
+        menu.fitTo(width, height);
+        contextMenu = menu;
+    }
+
+    /** The actor panel's Mouth section: talk for a while from the playhead, or add a key. */
+    private int buildMouthActorRows(com.wendify.rewatch.timeline.Actor a, int x, int y, int w) {
+        if (!section("actor_mouth", "rewatch.mouth.section", x, y, w)) {
+            return y + SECTION_CLOSED;
+        }
+        y += SECTION_OPEN;
+        int third = (w - 4) / 3;
+        long[] lengths = {1000, 2000, 4000};
+        for (int i = 0; i < 3; i++) {
+            long len = lengths[i];
+            small("rewatch.mouth.talk_" + len / 1000, x + i * (third + 2), y, third, b -> {
+                editor.addTalking(a, len, System.nanoTime());
+                rebuild();
+            }, "rewatch.mouth.talk.tip");
+        }
+        y += ROW + 2;
+        int half = (w - 2) / 2;
+        small("rewatch.mouth.add_key", x, y, half, b -> {
+            editor.addMouthKeyHere(a);
+            rebuild();
+        }, "rewatch.mouth.add_key.tip");
+        small("rewatch.look.camera_here", x + half + 2, y, half, b -> {
+            editor.addLookKeyHere(a, com.wendify.rewatch.timeline.Look.camera());
+            rebuild();
+        }, "rewatch.look.camera_here.tip");
+        y += ROW + 4;
+        return y;
     }
 
     private void setHide(TrackKey<Boolean> k, boolean hide) {
@@ -1877,10 +2517,21 @@ public final class EditorScreen extends Screen {
 
     // ------------------------------------------------------------------ frame
 
+    @Nullable
+    private TimelineWidget.EventHover pendingClip;
+    private int pendingClipX;
+    private int pendingClipY;
+
     @Override
     public void tick() {
         if (scout != null) {
             tickScout();
+        }
+        ActorEvents.ensure(session);
+        if (pendingClip != null && !session.isSeeking()) {
+            TimelineWidget.EventHover ev = pendingClip;
+            pendingClip = null;
+            openClipMenu(ev.actor(), pendingClipX, Math.max(TOP_H, pendingClipY - 200), ActorEvents.fromYaw(ev.event()), ev.event().timeMs());
         }
         if (!selectionKey().equals(builtForSelection) || builtForTimelineCount != editor.timelines().size()
                 || builtForActive != editor.activeIndex() || builtForTimelineHeight != timelineHeight()) {
@@ -1894,7 +2545,7 @@ public final class EditorScreen extends Screen {
             gradeLook.setMessage(lookName(look(gradeKey)));
         }
         if (picker != null) {
-            if (picker.keyframeId != ANIMATE_PICK && editor.selectedId() != picker.keyframeId) {
+            if (picker.keyframeId >= 0 && editor.selectedId() != picker.keyframeId) {
                 closePicker();
             } else {
                 picker.refresh(aimedEntity(), session.isSeeking());
@@ -2032,6 +2683,19 @@ public final class EditorScreen extends Screen {
 
     private void renderTimelineTooltip(GuiGraphics g, int mouseX, int mouseY) {
         if (easingMenu != null || contextMenu != null) {
+            return;
+        }
+        TimelineWidget.EventHover eh = TIMELINE.eventHover();
+        if (eh != null) {
+            List<Component> ev = new ArrayList<>();
+            ev.add(Component.translatable("rewatch.event." + eh.event().kind().name().toLowerCase(java.util.Locale.ROOT))
+                    .withColor(ActorEvents.color(eh.event().kind())));
+            if (!eh.event().detail().isEmpty()) {
+                ev.add(Component.literal(eh.event().detail()).withColor(Theme.TEXT_DIM));
+            }
+            ev.add(Component.literal(ReplaySession.formatTime(eh.event().timeMs())).withColor(Theme.TEXT_DIM));
+            ev.add(Component.translatable("rewatch.event.click").withColor(Theme.TEXT_FAINT));
+            g.renderComponentTooltip(font, ev, mouseX, mouseY);
             return;
         }
         TimelineWidget.Hover h = TIMELINE.hover();
@@ -2198,8 +2862,8 @@ public final class EditorScreen extends Screen {
             }
             if (button == 0 && inWorld(mx, my)) {
                 DepthOfField.Pick p = DepthOfField.pick(mx / width, my / height);
-                if (p != null && p.entity() != null && picker.keyframeId == ANIMATE_PICK) {
-                    animate(p.entity());
+                if (p != null && p.entity() != null && picker.keyframeId < 0 && pickerAction != null) {
+                    pickerAction.accept(p.entity());
                 } else if (p != null && p.entity() != null) {
                     attachTo(picker.keyframeId, p.entity());
                 } else {
@@ -2210,8 +2874,12 @@ public final class EditorScreen extends Screen {
             closePicker();
         }
         if (contextMenu != null) {
-            boolean handled = contextMenu.click(mx, my);
-            contextMenu = null;
+            ContextMenu open = contextMenu;
+            boolean handled = open.click(mx, my);
+            // An item may open another menu (a sub-menu): keep that one.
+            if (contextMenu == open) {
+                contextMenu = null;
+            }
             if (handled) {
                 rebuild();
             }
@@ -2247,6 +2915,15 @@ public final class EditorScreen extends Screen {
         if (TIMELINE.isOver(mx, my)) {
             if (button == 1) {
                 openContextMenu(mx, my);
+                return true;
+            }
+            TimelineWidget.EventHover ev = button == 0 ? TIMELINE.eventHover() : null;
+            if (ev != null) {
+                // Go to the moment, then offer clips once the world has caught up (the body's facing matters).
+                session.seek(ev.event().timeMs());
+                pendingClip = ev;
+                pendingClipX = (int) mx;
+                pendingClipY = (int) my;
                 return true;
             }
             return TIMELINE.mouseClicked(editor, mx, my, button);
@@ -2591,6 +3268,8 @@ public final class EditorScreen extends Screen {
             menu.add("rewatch.track.grade", () -> editor.showGradeLane = true);
         }
         menu.add("rewatch.track.animate", () -> openAnimatePicker(y));
+        menu.add("rewatch.track.new_puppet", () -> openPuppetMenu(x, y));
+        menu.add("rewatch.track.voice", this::importVoice);
         menu.fitTo(width, height);
         contextMenu = menu;
     }
@@ -2725,6 +3404,8 @@ public final class EditorScreen extends Screen {
                 case "rewatch.menu.grade_here", "rewatch.track.grade" -> item.icon("grade", Theme.GRADE).shortcut(key.startsWith("rewatch.menu") ? "G" : null);
                 case "rewatch.menu.speed_here" -> item.icon("speed", Theme.SPEED);
                 case "rewatch.track.animate", "rewatch.actor.add_pose" -> item.icon("target", Theme.ACTOR);
+                case "rewatch.track.new_puppet" -> item.icon("person", Theme.ACTOR);
+                case "rewatch.track.voice" -> item.icon("sound", Theme.MOUTH);
                 case "rewatch.menu.marker_here" -> item.icon("marker", Theme.MARKER);
                 case "rewatch.menu.seek_here" -> item.icon("play");
                 case "rewatch.menu.set_in" -> item.shortcut("I");

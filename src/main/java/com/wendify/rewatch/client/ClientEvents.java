@@ -330,6 +330,10 @@ public final class ClientEvents {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         com.wendify.rewatch.actor.DebugActors.clear();
         com.wendify.rewatch.actor.MouthColors.clear();
+        com.wendify.rewatch.actor.ActorDirector.clear();
+        com.wendify.rewatch.actor.PuppetPlayer.releaseFileTextures();
+        com.wendify.rewatch.actor.VoicePlayer.clear();
+        com.wendify.rewatch.actor.VoiceAssets.clear();
         ReplaySession session = ReplaySession.current();
         if (session != null && event.getConnection() == session.connection()) {
             ExportJob.cancelRunning();
@@ -483,9 +487,11 @@ public final class ClientEvents {
         ReplaySession session = ReplaySession.current();
         if (session == null || !session.isLoaded()) {
             com.wendify.rewatch.actor.ActorDirector.clear();
+            com.wendify.rewatch.actor.VoicePlayer.update(null, 0, false, 1);
             return;
         }
         if (ExportJob.isRunning()) {
+            com.wendify.rewatch.actor.VoicePlayer.update(null, 0, false, 1);
             Environment.apply(EditorState.get().timeline());
             ExportJob.onFrameStart();
             return;
@@ -498,6 +504,9 @@ public final class ClientEvents {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         // Actors at the moment the world's entities are drawn (see above).
         com.wendify.rewatch.actor.ActorDirector.applyFrame(editor.timeline(), session.timeMs() - 50 + partial * 50);
+        // Voice lines at their natural speed, only while playing forward.
+        com.wendify.rewatch.actor.VoicePlayer.update(editor.timeline(), session.timeMs() - 50 + partial * 50,
+                !session.isPaused() && session.speed() > 0, session.speed());
         if (editor.isPreviewing()) {
             double renderTime = session.timeMs() - 50 + partial * 50;
             CameraPose pose = editor.poseAt(renderTime, partial);

@@ -293,4 +293,13 @@ class EventScannerTest {
         assertEquals(5, EventScannerPackets.readVarInt(data, pos));
         assertEquals(-1, EventScannerPackets.readVarInt(new byte[] {(byte) 0x80}, new int[] {0}));
     }
+
+    @Test
+    void aSnowballPuffIsNotADeath() {
+        java.util.List<EventScannerCore.Timed> s = java.util.List.of(
+                new EventScannerCore.Timed(0, new EventScannerCore.Spawn(7, java.util.UUID.randomUUID(), "minecraft:snowball", false, 0,
+                        0, 64, 0, 0, 0, 0)),
+                new EventScannerCore.Timed(500, new EventScannerCore.EntityEvent(7, (byte) 3)));
+        org.junit.jupiter.api.Assertions.assertTrue(EventScannerCore.analyse(s).isEmpty());
+    }
 }

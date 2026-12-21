@@ -17,7 +17,9 @@ import java.util.function.DoubleUnaryOperator;
  * Each sound is placed where it played in the replay, fades with distance from the camera the way the game's own
  * sound engine does it (linear, out to the sound's range), and is panned left or right by where it is relative to the
  * way the camera looks. Time follows the video: where the timeline slows the replay down, a sound is played slower and
- * lower in the same proportion, and faster and higher where it speeds up. Nothing here touches the game.
+ * lower in the same proportion, and faster and higher where it speeds up. Voices marked {@link Voice#fixedRate()}
+ * (spoken voice lines) are the exception: they start where the replay reaches them and then run at their natural
+ * speed in video time. Nothing here touches the game.
  */
 public final class SoundMix {
     public static final int RATE = 48_000;
@@ -63,6 +65,8 @@ public final class SoundMix {
         final double range;
         private final List<double[]> keys = new ArrayList<>();
         double endMs = Double.POSITIVE_INFINITY;
+        /** Runs at its natural speed in video time from its start (speed ramps do not stretch or pitch it). */
+        boolean fixedRate;
 
         public Voice(Clip clip, boolean looping, double gapMs, boolean attenuated, boolean relative, double range) {
             this.clip = clip;
@@ -82,6 +86,15 @@ public final class SoundMix {
         /** It stops at this replay time (a looping sound switched off, or one whose source went away). */
         public Voice end(double replayMs) {
             endMs = replayMs;
+            return this;
+        }
+
+        /**
+         * Plays at its natural speed in video time from the video moment of its start, so slow motion neither slows
+         * nor lowers it (voice lines). Its keys still place it over replay time; pitch keys still apply.
+         */
+        public Voice fixedRate() {
+            fixedRate = true;
             return this;
         }
 
@@ -140,8 +153,20 @@ public final class SoundMix {
      */
     public static float[] mix(List<Voice> voices, Listener listener, DoubleUnaryOperator replayAt, DoubleUnaryOperator videoAt,
             double durationMs) {
+        return mixOnto(null, voices, listener, replayAt, videoAt, durationMs);
+    }
+
+    /**
+     * As {@link #mix}, adding the voices on top of an existing mix (one {@link #mix} made, of the same length) and
+     * limiting the sum; {@code base} may be null. Used to add voice lines to the captured game sounds.
+     */
+    public static float[] mixOnto(float[] base, List<Voice> voices, Listener listener, DoubleUnaryOperator replayAt,
+            DoubleUnaryOperator videoAt, double durationMs) {
         int total = (int) Math.ceil(durationMs * RATE / 1000.0);
         float[] out = new float[total * 2];
+        if (base != null) {
+            System.arraycopy(base, 0, out, 0, Math.min(base.length, out.length));
+        }
         if (total == 0 || listener.isEmpty()) {
             return out;
         }
@@ -166,6 +191,10 @@ public final class SoundMix {
             int key = 0;
             double gain = 0, left = 0, right = 0;
             boolean fresh = true;
+            if (voice.fixedRate) {
+                // Natural speed: the clip's own frames per output sample, from the exact moment it starts.
+                position = Math.max(0, first - startVideo * RATE / 1000.0) * clip.rate() / (double) RATE;
+            }
             for (int s = Math.max(0, first); s < total; s++) {
                 int b = s / BLOCK;
                 double r = replay[b] + (replay[b + 1] - replay[b]) * ((s % BLOCK) / (double) BLOCK);
@@ -213,7 +242,13 @@ public final class SoundMix {
                         right = 1;
                     }
                 }
-                position += pitch * Math.max(0, r - previousReplay) / 1000.0 * clip.rate();
+                if (voice.fixedRate) {
+                    if (s > first) {
+                        position += pitch * clip.rate() / (double) RATE;
+                    }
+                } else {
+                    position += pitch * Math.max(0, r - previousReplay) / 1000.0 * clip.rate();
+                }
                 previousReplay = r;
                 double at = position;
                 if (at >= frames) {

@@ -153,7 +153,8 @@ final class EntityPicker {
         g.pose().translate(0, 0, 400);
         Theme.roundedBox(g, x, y, W, h, Theme.MENU, Theme.PANEL_BORDER);
         Icons.draw(g, "attach", x + 5, y + 3, 12, Theme.MARKER);
-        g.drawString(font, Component.translatable(keyframeId == EditorScreen.ANIMATE_PICK ? "rewatch.animate.title" : "rewatch.attach.title"), x + 20, y + 6, Theme.TEXT, false);
+        g.drawString(font, Component.translatable(keyframeId == EditorScreen.ANIMATE_PICK ? "rewatch.animate.title"
+                : keyframeId == EditorScreen.SKIN_PICK ? "rewatch.puppet.skin.pick_title" : "rewatch.attach.title"), x + 20, y + 6, Theme.TEXT, false);
         filters.render(g, mx, my, 0);
 
         int top = listTop();
