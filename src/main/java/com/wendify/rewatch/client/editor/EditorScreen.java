@@ -1503,10 +1503,19 @@ public final class EditorScreen extends Screen {
                     on -> editSpec(a, "Name tag", s -> s.withShowName(on)));
             addRenderableWidget(name);
             y += 16;
-            Toggle walk = new Toggle(x, y, Component.translatable("rewatch.puppet.walk"), spec.walkFromPath(),
-                    on -> editSpec(a, "Walk with path", s -> s.withWalkFromPath(on)));
-            walk.setTooltip(tip("rewatch.puppet.walk.tip", null));
-            addRenderableWidget(walk);
+            // How the legs move along the Move lane.
+            Component gaitLabel = Component.translatable("rewatch.puppet.gait");
+            labels.add(new Label(x, y + 3, gaitLabel));
+            int gw = font.width(gaitLabel) + 6;
+            com.wendify.rewatch.timeline.PuppetSpec.Gait[] gaits = com.wendify.rewatch.timeline.PuppetSpec.Gait.values();
+            List<Component> gaitNames = new ArrayList<>();
+            for (com.wendify.rewatch.timeline.PuppetSpec.Gait gt : gaits) {
+                gaitNames.add(Component.translatable("rewatch.puppet.gait." + gt.id()));
+            }
+            Segmented gaitSeg = new Segmented(x + gw, y, w - gw, 14, gaitNames, spec.gait().ordinal(),
+                    i -> editSpec(a, "Gait", s -> s.withGait(gaits[i])));
+            gaitSeg.setTooltip(tip("rewatch.puppet.gait.tip", null));
+            addRenderableWidget(gaitSeg);
             y += 16;
             if (!spec.isPlayer()) {
                 Toggle baby = new Toggle(x, y, Component.translatable("rewatch.puppet.baby"), spec.baby(),

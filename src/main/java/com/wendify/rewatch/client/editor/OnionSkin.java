@@ -56,7 +56,7 @@ public final class OnionSkin {
     public static final int BEFORE_TINT = 0x6EA8FF;
     public static final int AFTER_TINT = 0xFFA850;
     /** How opaque a ghost is. */
-    private static final float ALPHA = 0.35F;
+    private static final float ALPHA = 0.45F;
 
     @Nullable private static Entity entity;
     @Nullable private static Pose before, after;
@@ -156,7 +156,8 @@ public final class OnionSkin {
             poseStack.translate(x + offset.x, y + offset.y, z + offset.z);
             // What the dispatcher hook does for the real draw: the pin, and the root pose of non-living renderers.
             ActorDirector.beforeRenderer(e, partialTick, poseStack, living);
-            renderer.render(e, yaw, partialTick, poseStack, new Ghost(buffers, tint), light);
+            // Fully lit, so the tint reads even at night.
+            renderer.render(e, yaw, partialTick, poseStack, new Ghost(buffers, tint), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
         } catch (Throwable t) {
             // A renderer that throws mid-draw leaves borrowed state behind: put it back, and stop trying.
             com.wendify.rewatch.actor.Rigs.restore();

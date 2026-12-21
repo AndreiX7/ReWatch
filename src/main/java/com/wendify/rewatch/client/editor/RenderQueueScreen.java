@@ -56,7 +56,7 @@ public final class RenderQueueScreen extends Screen {
                 StudioButton.Style.NORMAL, b -> onClose()));
 
         int x = px + 10, w = pw - 20;
-        int tabW = Math.min(90, w / 5), rangeW = font.width("00:00.0 → 00:00.0") + 6, btn = ROW;
+        int tabW = Math.min(90, w / 5), rangeW = font.width("00:00.000 → 00:00.000") + 6, btn = ROW;
         int nameW = w - tabW - rangeW - 3 * btn - 3 * 2 - 8;
         for (int i = scroll; i < Math.min(queue.size(), scroll + visible); i++) {
             final int index = i;
@@ -216,7 +216,7 @@ public final class RenderQueueScreen extends Screen {
         g.drawString(font, font.substrByWidth(shared, pw - 20).getString(), px + 10, py + BAR + 5, Theme.TEXT_DIM, false);
 
         int x = px + 10, w = pw - 20;
-        int tabW = Math.min(90, w / 5), rangeW = font.width("00:00.0 → 00:00.0") + 6;
+        int tabW = Math.min(90, w / 5), rangeW = font.width("00:00.000 → 00:00.000") + 6;
         int nameW = w - tabW - rangeW - 3 * ROW - 3 * 2 - 8;
         if (queue.isEmpty()) {
             g.drawCenteredString(font, Component.translatable("rewatch.export.queue.empty"), px + pw / 2, listY + 6, Theme.TEXT_FAINT);
