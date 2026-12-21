@@ -545,6 +545,8 @@ public final class ClientEvents {
             com.wendify.rewatch.client.editor.PartCapture.beginLevel();
         } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
             com.wendify.rewatch.client.editor.PartCapture.endEntities();
+            // After the capture window, so the gizmo keeps the real entity's parts.
+            com.wendify.rewatch.client.editor.OnionSkin.afterEntities(event);
         }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS && ReplaySession.isActive()
                 && !ExportJob.isRunning()) {

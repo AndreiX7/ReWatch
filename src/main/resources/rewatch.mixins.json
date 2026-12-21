@@ -6,6 +6,8 @@
   "client": [
     "ArrowAccessor",
     "CameraFlyingMixin",
+    "CompositeRenderTypeAccessor",
+    "CompositeStateAccessor",
     "DragonModelMixin",
     "EntityRenderDispatcherMixin",
     "ClientConfigurationAccessor",
@@ -21,6 +23,7 @@
     "OwnSoundsMixin",
     "ServerSoundPacketMixin",
     "SoundEngineMixin",
+    "TextureStateShardInvoker",
     "TimerMixin"
   ],
   "injectors": {
