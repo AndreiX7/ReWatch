@@ -16,7 +16,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 **Playback**
 - Open the replay browser from the title screen. It shows thumbnails, search, rename and delete.
 - Play, pause and change speed from 0.05× to 16×.
-- Seek anywhere. Snapshots taken during playback make going back fast.
+- Seek anywhere, also while paused: carts, mobs, text and even smoke are as they were at that moment. Snapshots taken during playback make going back fast.
 - Fly a free camera, tilt it (roll), zoom it (field of view), or watch through any player's or mob's eyes.
 - **Depth of field** like a real lens: set the focus distance and f-stop, click anything to focus on it, keep a player or mob in focus as it moves, or autofocus on the middle of the picture. Zooming in blurs more, as on a real camera. Open the lens panel with the ◎ button.
 
@@ -76,38 +76,51 @@ You can also click **Locate…** on the export screen and choose `ffmpeg` yourse
 
 ## Keys
 
-All keys can be changed under Options → Controls → Key Binds → ReWatch.
+The keys depend on whether the camera editor is open.
 
-| Where | Key | Action |
+**In a world**
+
+| Key | Action |
+|---|---|
+| F6 | Start / stop recording |
+| F7 | Add a marker |
+
+**In a replay**
+
+| Key | Editor closed | Editor open |
 |---|---|---|
-| In a world | F6 | Start / stop recording |
-| | F7 | Add a marker |
-| In a replay | P | Play / pause |
-| | M | Open the camera editor |
-| | K | Add a camera keyframe here |
-| In the editor | L | Add a lens key here |
-| | H | Add a shake key here |
-| | G | Add a colour grade key here |
-| | V | Preview the camera path |
-| | ← / → | Step back / forward |
-| | ↑ / ↓ | Faster / slower |
-| | Z / C | Roll left / right |
-| | − / = | Zoom in / out (field of view) |
-| | , / . | Focus nearer / farther |
-| | B | Focus on what is in the middle of the view |
-| | R | Reset roll, zoom and focus |
-| | I / O | Set the export start / end |
-| | N | Add a marker |
-| | G | Watch through the player or mob you look at |
-| | X | Export |
+| P | Play / pause | Play / pause (or Space) |
+| M | Open the camera editor | Close it (or Esc) |
+| K | Add a camera keyframe here | Same |
+| V | Camera preview on / off | Same |
+| ← / → | Step back / forward | Same (with Ctrl: previous / next keyframe) |
+| ↑ / ↓ | Faster / slower | Same |
+| I / O | Set the export start / end | Same |
+| X | Export | Same |
+| G | Watch through the player or mob you look at, or stop | Add a colour grade key here |
+| Z / C | Roll left / right | – |
+| − / = | Zoom in / out (field of view) | – |
+| , / . | Focus nearer / farther | – |
+| B | Focus on what is in the middle of the view | – |
+| R | Reset roll, zoom and focus | – |
+| N | Add a marker | – (right-click the timeline instead) |
+| L | – | Add a lens key here |
+| H | – | Add a shake key here |
+
+To roll, zoom or focus while editing, hold the right mouse button over the world. The "Editor closed" keys work until you let go.
+
+Steps are one tick when paused and five seconds when playing (one second with Shift).
+
+You can change the recording keys and the "Editor closed" keys under Options → Controls → Key Binds → ReWatch. The editor's own keys are fixed.
 
 **Editor shortcuts:**
 - Hold the right mouse button over the world to fly (WASD, Space, Shift).
-- Space plays and pauses; Delete removes the selection.
-- Ctrl+← / → jumps between keyframes; Home / End go to the start / end.
+- Delete removes the selection.
+- Home / End go to the start / end of the export range.
 - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+D copies the selected keyframe to the current time.
+- Ctrl+H turns Hold until next on or off for the selected keyframe.
 - On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on a lane adds a key there. Drag the bar under the timeline to scroll.
-- F zooms the timeline to fit, and F1 lists every shortcut.
+- F zooms the timeline to fit, and F1 lists the main shortcuts.
 
 ## Files
 
