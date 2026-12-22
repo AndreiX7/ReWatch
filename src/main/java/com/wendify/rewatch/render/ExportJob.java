@@ -58,6 +58,12 @@ public final class ExportJob {
 
     private static final double TICK_MS = 50.0;
     private static final long WARMUP_TIMEOUT_MS = 20_000;
+    /**
+     * How long the world must have looked finished before filming starts. Far terrain, light and what shaders carry over
+     * from earlier frames keep coming in for a moment after a jump, with nothing that says so.
+     */
+    private static final long WARMUP_SETTLED_MS = 1_500;
+    private static final int WARMUP_SETTLED_FRAMES = 40;
     private static final long FRAME_SETTLE_TIMEOUT_MS = 3_000;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -97,6 +103,7 @@ public final class ExportJob {
     private Phase phase = Phase.SEEKING;
     private long phaseStarted = Util.getMillis();
     private int settledFrames;
+    private long settledSince;
     private int frameIndex;
     private int subIndex;
     /** Session time when rendering began; tick n ends at base + 50 * n. */
@@ -412,7 +419,8 @@ public final class ExportJob {
     }
 
     private boolean worldSettled() {
-        return mc.levelRenderer.hasRenderedAllSections() && (mc.level == null || mc.level.isLightUpdateQueueEmpty());
+        return mc.levelRenderer.hasRenderedAllSections() && (mc.level == null
+                || mc.level.isLightUpdateQueueEmpty() && !mc.level.getLightEngine().hasLightWork());
     }
 
     private void frameEnd() {
@@ -434,8 +442,14 @@ public final class ExportJob {
                 }
             }
             case WARMUP -> {
-                settledFrames = worldSettled() ? settledFrames + 1 : 0;
-                if (settledFrames >= 5 || Util.getMillis() - phaseStarted > WARMUP_TIMEOUT_MS) {
+                long now = Util.getMillis();
+                if (!worldSettled()) {
+                    settledFrames = 0;
+                } else if (settledFrames++ == 0) {
+                    settledSince = now;
+                }
+                if (settledFrames >= WARMUP_SETTLED_FRAMES && now - settledSince >= WARMUP_SETTLED_MS
+                        || now - phaseStarted > WARMUP_TIMEOUT_MS) {
                     phase = Phase.RENDERING;
                     if (!hasPath && stitcher != null) {
                         fixedPose = currentPose();
