@@ -78,8 +78,8 @@ public final class ReplaySession {
     public static final double MIN_SPEED = 0.05;
     public static final double MAX_SPEED = 16.0;
     public static final double TICK_MS = 50.0;
-    /** How far back from a seek target sounds and particles are played again, so the moment arrived at sounds alive. */
-    private static final long QUIET_SKIP_MARGIN_MS = 250;
+    /** How far back from a seek target sounds are played, so the moment arrived at sounds alive. */
+    private static final long SOUND_MARGIN_MS = 250;
 
     @Nullable
     private static ReplaySession current;
@@ -106,6 +106,8 @@ public final class ReplaySession {
     private boolean closing;
     private boolean showChat = true;
     private boolean fastForwarding;
+    /** While a seek plays the stretch before its target: sounds from too long before it stay silent. */
+    private boolean muted;
     private int deliveryDepth;
     private long decodeErrors;
     private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
@@ -261,9 +263,14 @@ public final class ReplaySession {
         return connection;
     }
 
-    /** True while the replay is skipping ahead (sounds and particles are suppressed). */
+    /** True while the replay is skipping ahead. */
     public boolean isFastForwarding() {
         return fastForwarding;
+    }
+
+    /** True while sounds must not be heard: a seek is rebuilding a moment from before the one it goes to. */
+    public static boolean isMuted() {
+        return current != null && current.muted;
     }
 
     public void setPaused(boolean paused) {
@@ -319,7 +326,7 @@ public final class ReplaySession {
         channel.releaseOutbound();
         if (!loaded) {
             // Configuration and the opening world state: everything stamped at time zero.
-            scheduleUpTo(0, false);
+            scheduleUpTo(0);
             if (mc.level != null && mc.player != null && !(mc.screen instanceof ReplayLoadingScreen)) {
                 mc.tell(this::finishLoading);
             }
@@ -354,9 +361,9 @@ public final class ReplaySession {
         double target = timeMs;
         if (com.wendify.rewatch.render.ExportJob.isRunning()) {
             // Exporting: the world must be up to date before this frame renders, so no waiting for the next frame.
-            deliverUpTo(target, false);
+            deliverUpTo(target, false, false);
         } else {
-            mc.tell(() -> deliverUpTo(target, false));
+            mc.tell(() -> deliverUpTo(target, false, false));
             maybeSnapshot();
         }
     }
@@ -374,15 +381,19 @@ public final class ReplaySession {
         ReWatch.LOGGER.info("Replay {} loaded", file.getFileName());
     }
 
-    private void scheduleUpTo(double target, boolean fastForward) {
+    private void scheduleUpTo(double target) {
         if (deliveryDepth > 0) {
             return;
         }
-        mc.tell(() -> deliverUpTo(target, fastForward));
+        mc.tell(() -> deliverUpTo(target, false, false));
     }
 
-    /** Hands every recorded packet stamped at or before {@code target} to the client. */
-    private void deliverUpTo(double target, boolean fastForward) {
+    /**
+     * Hands every recorded packet stamped at or before {@code target} to the client.
+     *
+     * @param quiet leave out sounds and particles (they would all play at once)
+     */
+    private void deliverUpTo(double target, boolean fastForward, boolean quiet) {
         if (closing) {
             return;
         }
@@ -404,7 +415,6 @@ public final class ReplaySession {
                 lookahead = null;
                 recordsRead++;
                 deliveringMs = record.timeMs();
-                boolean quiet = fastForward && record.timeMs() < target - QUIET_SKIP_MARGIN_MS;
                 deliver(record, quiet);
                 if (closing) {
                     break;
@@ -477,6 +487,9 @@ public final class ReplaySession {
                 return;
             }
         }
+        if (fastForwarding && changesBlocks(packet)) {
+            settleLight();
+        }
         net.minecraft.world.entity.projectile.AbstractArrow heldBack = arrowHeldBack(packet);
         LocalPlayer player = mc.player;
         Vec3 velocity = player == null ? null : player.getDeltaMovement();
@@ -532,6 +545,27 @@ public final class ReplaySession {
         }
         com.wendify.rewatch.client.editor.EditorState editor = com.wendify.rewatch.client.editor.EditorState.currentOrNull();
         return editor == null ? null : PuppetPlaces.puppet(editor.timeline(), id);
+    }
+
+    private static boolean changesBlocks(Packet<?> packet) {
+        return packet instanceof net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
+                || packet instanceof net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
+                || packet instanceof ClientboundExplodePacket;
+    }
+
+    /**
+     * Lays down the light that came with the chunks. The game does that a few chunks per frame, and a seek draws none: the
+     * old light would arrive after blocks have changed and leave a fresh crater as dark as the rock that was there.
+     */
+    private void settleLight() {
+        ClientLevel level = mc.level;
+        if (level == null || level.isLightUpdateQueueEmpty()) {
+            return;
+        }
+        while (!level.isLightUpdateQueueEmpty()) {
+            level.pollLightUpdates();
+        }
+        level.getLightEngine().runLightUpdates();
     }
 
     /**
@@ -618,23 +652,129 @@ public final class ReplaySession {
         if (closing || !loaded) {
             return;
         }
-        if (target >= timeMs) {
-            double from = timeMs;
-            deliverUpTo(target, true);
+        long started = net.minecraft.Util.getMillis();
+        double left = timeMs;
+        double from = SeekPlan.rebuildFrom(target);
+        if (target < timeMs) {
+            SnapshotStore.Snapshot snapshot = snapshots.latestAtOrBefore(from);
+            if (snapshot == null) {
+                ReWatch.LOGGER.warn("No snapshot before {} ms; cannot seek backwards", (long) from);
+                return;
+            }
+            restore(snapshot);
+            clearParticles();
+        } else if (timeMs < from) {
+            clearParticles();
+        }
+        if (timeMs < from) {
+            double skippedFrom = timeMs;
+            deliverUpTo(from, true, true);
+            timeMs = from;
+            catchUp(skippedFrom, from);
+        }
+        playUpTo(target);
+        ReWatch.LOGGER.debug("Went from {} to {} ms in {} ms", (long) left, (long) target, net.minecraft.Util.getMillis() - started);
+    }
+
+    /** Smoke, sparks and the like from the moment being left. */
+    private void clearParticles() {
+        // The game empties its particles when it is given a level.
+        mc.particleEngine.setLevel(mc.level);
+    }
+
+    /**
+     * Plays from the current time to {@code target} in one go, without drawing: the packets and the game's own ticks,
+     * in the order playing has them. See {@link SeekPlan}.
+     */
+    private void playUpTo(double target) {
+        // Playing hands packets over after the game's tick, exporting before it (see tick()).
+        boolean packetsFirst = com.wendify.rewatch.render.ExportJob.isRunning();
+        double[] steps = SeekPlan.steps(timeMs, target);
+        boolean wasFast = fastForwarding;
+        fastForwarding = true;
+        try {
+            muted = target - timeMs > SOUND_MARGIN_MS;
+            if (packetsFirst) {
+                tickWorld();
+            }
+            for (double time : steps) {
+                muted = time < target - SOUND_MARGIN_MS;
+                if (!packetsFirst) {
+                    tickWorld();
+                }
+                deliverUpTo(time, true, false);
+                timeMs = time;
+                if (packetsFirst) {
+                    tickWorld();
+                }
+                if (closing) {
+                    return;
+                }
+            }
+            muted = false;
+            deliverUpTo(target, true, false);
             timeMs = target;
-            catchUp(from, target);
+            showNewDisplays();
+            settleLight();
+        } finally {
+            muted = false;
+            fastForwarding = wasFast;
+        }
+    }
+
+    /** One game tick of the replayed world, without the camera, and also while the replay is paused. */
+    private void tickWorld() {
+        ClientLevel level = mc.level;
+        if (level == null || mc.player == null) {
             return;
         }
-        SnapshotStore.Snapshot snapshot = snapshots.latestAtOrBefore(target);
-        if (snapshot == null) {
-            ReWatch.LOGGER.warn("No snapshot before {} ms; cannot seek backwards", (long) target);
+        net.minecraft.world.TickRateManager clock = level.tickRateManager();
+        boolean frozen = clock.isFrozen();
+        clock.setFrozen(false);
+        // A change only counts from the clock's own tick on.
+        clock.tick();
+        try {
+            List<Entity> entities = new ArrayList<>();
+            level.entitiesForRendering().forEach(entities::add);
+            for (Entity e : entities) {
+                if (e != mc.player && !e.isRemoved() && !e.isPassenger()
+                        && !com.wendify.rewatch.actor.PuppetIds.isPuppet(e)) {
+                    tickEntity(level, e);
+                }
+            }
+            level.tickBlockEntities();
+            level.tick(() -> true);
+            level.animateTick(mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ());
+            mc.particleEngine.tick();
+        } catch (Throwable t) {
+            ReWatch.LOGGER.debug("A tick of a seek failed", t);
+        } finally {
+            clock.setFrozen(frozen);
+            clock.tick();
+        }
+    }
+
+    private static boolean tickEntity(ClientLevel level, Entity e) {
+        try {
+            level.tickNonPassenger(e);
+            return true;
+        } catch (Throwable t) {
+            ReWatch.LOGGER.debug("Could not move {} on after a seek", e, t);
+            return false;
+        }
+    }
+
+    /** Text, item and block displays are only drawn after their first tick, which never comes while paused. */
+    private void showNewDisplays() {
+        ClientLevel level = mc.level;
+        if (level == null) {
             return;
         }
-        restore(snapshot);
-        double from = timeMs;
-        deliverUpTo(target, true);
-        timeMs = target;
-        catchUp(from, target);
+        for (Entity e : level.entitiesForRendering()) {
+            if (e instanceof net.minecraft.world.entity.Display display && display.renderState() == null) {
+                display.tick();
+            }
+        }
     }
 
     /** Notes when a packet put an entity somewhere, for {@link #catchUp}. */
@@ -680,10 +820,7 @@ public final class ReplaySession {
                 history.forgetFrom((long) Math.floor(since / TICK_MS));
             }
             for (int i = 0; i < missed && !e.isRemoved(); i++) {
-                try {
-                    level.tickNonPassenger(e);
-                } catch (Throwable t) {
-                    ReWatch.LOGGER.debug("Could not move {} on after a seek", e, t);
+                if (!tickEntity(level, e)) {
                     break;
                 }
             }
@@ -921,8 +1058,11 @@ public final class ReplaySession {
         double x = e.getX(), y = e.getY() + half, z = e.getZ();
         double xo = e.xo, yo = e.yo + half, zo = e.zo;
         double tx = e.lerpTargetX(), ty = e.lerpTargetY() + half, tz = e.lerpTargetZ();
-        if (paused || Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(tz - z) > 2) {
-            // Not caught up with the recording (paused right after a seek, or just placed): entities only move to where
+        if (paused && history.has(tick)) {
+            return;
+        }
+        if (Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(tz - z) > 2) {
+            // Not caught up with the recording (just placed): entities only move to where
             // the recording has them as they tick, so take that place. What playing recorded is never replaced.
             if (!history.has(tick)) {
                 double[] near = history.raw(tick * TICK_MS);
