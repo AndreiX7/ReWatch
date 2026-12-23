@@ -73,7 +73,11 @@ public final class ExportJob {
      */
     private static final long WARMUP_SETTLED_MS = 1_500;
     private static final int WARMUP_SETTLED_FRAMES = 40;
+    /** For 360°, the views other than the front one: how long each must have looked finished before filming starts. */
+    private static final long WARMUP_VIEW_SETTLED_MS = 700;
     private static final long FRAME_SETTLE_TIMEOUT_MS = 3_000;
+    /** A camera that sees every point at the same place, off the screen (also when used as both view and projection). */
+    public static final org.joml.Matrix4fc OFF_SCREEN = new org.joml.Matrix4f().zero().m30(3).m31(3).m32(3).m33(1);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final ExportSettings settings;
@@ -105,6 +109,8 @@ public final class ExportJob {
     @Nullable
     private TextureTarget preview;
     private int renderedFace;
+    /** For 360°: the view shown while the world gets ready; all six take a turn, the front one last. */
+    private int warmupFace;
     /** The sounds heard while rendering, for the soundtrack; null when the video has no sound. */
     @Nullable
     private final SoundCapture sounds;
@@ -195,6 +201,11 @@ public final class ExportJob {
     /** True while a 360° video is being exported. */
     public static boolean isSpherical() {
         return running != null && running.stitcher != null;
+    }
+
+    /** True while a 360° video renders its views: each looks somewhere else than the frame before it. */
+    public static boolean viewsJump() {
+        return running != null && running.stitcher != null && running.phase == Phase.RENDERING;
     }
 
     public static boolean isRunning() {
@@ -428,7 +439,7 @@ public final class ExportJob {
                     phase == Phase.RENDERING ? targetMs : timeMap.startMs()).apply(pose);
         }
         if (stitcher != null) {
-            renderedFace = phase == Phase.RENDERING ? subIndex % faces : 0;
+            renderedFace = phase == Phase.RENDERING ? subIndex % faces : phase == Phase.WARMUP ? warmupFace : 0;
             pose = cubeView(pose, renderedFace);
         }
         session.camera().force(pose);
@@ -471,24 +482,34 @@ public final class ExportJob {
         switch (phase) {
             case SEEKING -> {
                 if (!session.isSeeking()) {
+                    if (!hasPath && stitcher != null) {
+                        fixedPose = currentPose();
+                    }
                     phase = Phase.WARMUP;
                     phaseStarted = Util.getMillis();
                     settledFrames = 0;
+                    warmupFace = faces - 1;
                 }
             }
             case WARMUP -> {
                 long now = Util.getMillis();
-                if (!worldSettled()) {
+                if (session.refreshTerrain() || !worldSettled()) {
                     settledFrames = 0;
                 } else if (settledFrames++ == 0) {
                     settledSince = now;
                 }
-                if (settledFrames >= WARMUP_SETTLED_FRAMES && now - settledSince >= WARMUP_SETTLED_MS
+                long wait = warmupFace > 0 ? WARMUP_VIEW_SETTLED_MS : WARMUP_SETTLED_MS;
+                if (settledFrames >= WARMUP_SETTLED_FRAMES && now - settledSince >= wait
                         || now - phaseStarted > WARMUP_TIMEOUT_MS) {
-                    phase = Phase.RENDERING;
-                    if (!hasPath && stitcher != null) {
-                        fixedPose = currentPose();
+                    if (warmupFace > 0) {
+                        // 360°: the land in this direction is ready; now the next one.
+                        warmupFace--;
+                        phaseStarted = now;
+                        settledFrames = 0;
+                        drawProgress();
+                        return;
                     }
+                    phase = Phase.RENDERING;
                     baseMs = session.timeMs();
                     ticksIssued = 0;
                     targetSet = false;
@@ -501,7 +522,7 @@ public final class ExportJob {
             case RENDERING -> renderingFrameEnd();
         }
         drawProgress();
-        if (preview != null && running == this && (phase != Phase.RENDERING || renderedFace == 0)) {
+        if (preview != null && running == this && renderedFace == 0) {
             RenderTarget main = mc.getMainRenderTarget();
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, preview.frameBufferId);

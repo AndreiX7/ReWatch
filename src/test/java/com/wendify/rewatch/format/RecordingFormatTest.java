@@ -141,4 +141,63 @@ class RecordingFormatTest {
             assertEquals(40, reader.meta().packetCount);
         }
     }
+
+    private Path recordingWithCompanions(String name) throws Exception {
+        Path rwr = Files.writeString(dir.resolve(name + ".rwr"), name);
+        Files.writeString(dir.resolve(name + ".timeline.json"), name + " timeline");
+        Files.writeString(dir.resolve(name + ".timeline.json.bak"), name + " backup");
+        Files.writeString(dir.resolve(name + ".queue.json"), name + " queue");
+        Files.createDirectories(dir.resolve(name + ".assets/voices"));
+        Files.writeString(dir.resolve(name + ".assets/voices/line.wav"), name + " voice");
+        return rwr;
+    }
+
+    private static void assertCompanions(Path folder, String name, String content) throws Exception {
+        assertEquals(content, Files.readString(folder.resolve(name + ".rwr")));
+        assertEquals(content + " timeline", Files.readString(folder.resolve(name + ".timeline.json")));
+        assertEquals(content + " backup", Files.readString(folder.resolve(name + ".timeline.json.bak")));
+        assertEquals(content + " queue", Files.readString(folder.resolve(name + ".queue.json")));
+        assertEquals(content + " voice", Files.readString(folder.resolve(name + ".assets/voices/line.wav")));
+    }
+
+    private static long count(Path folder) throws Exception {
+        try (var files = Files.list(folder)) {
+            return files.count();
+        }
+    }
+
+    @Test
+    void renameTakesEverythingAlong() throws Exception {
+        assertEquals(dir.resolve("b.rwr"), RecordingFiles.rename(recordingWithCompanions("a"), "b"));
+        assertCompanions(dir, "b", "a");
+        assertEquals(5, count(dir), "nothing stays under the old name");
+    }
+
+    @Test
+    void renameAvoidsLeftoverFolders() throws Exception {
+        Files.createDirectories(dir.resolve("b.assets/voices"));
+        Files.writeString(dir.resolve("b.assets/voices/line.wav"), "someone else's");
+        assertEquals(dir.resolve("b (2).rwr"), RecordingFiles.rename(recordingWithCompanions("a"), "b"));
+        assertCompanions(dir, "b (2)", "a");
+        assertEquals("someone else's", Files.readString(dir.resolve("b.assets/voices/line.wav")));
+    }
+
+    @Test
+    void failedRenamePutsEverythingBack() throws Exception {
+        Path rwr = recordingWithCompanions("a");
+        Files.delete(rwr);
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> RecordingFiles.rename(rwr, "b"));
+        Files.writeString(rwr, "a");
+        assertCompanions(dir, "a", "a");
+        assertEquals(5, count(dir));
+    }
+
+    @Test
+    void trashKeepsEveryDeletedRecording() throws Exception {
+        RecordingFiles.moveToTrash(recordingWithCompanions("a"));
+        assertEquals(1, count(dir), "only the trash folder is left");
+        RecordingFiles.moveToTrash(recordingWithCompanions("a"));
+        assertCompanions(dir.resolve(".trash"), "a", "a");
+        assertCompanions(dir.resolve(".trash"), "a (2)", "a");
+    }
 }

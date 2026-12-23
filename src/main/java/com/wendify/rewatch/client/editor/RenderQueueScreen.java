@@ -8,12 +8,16 @@ import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.render.ExportJob;
 import com.wendify.rewatch.render.RenderQueue;
 import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.timeline.HiddenEdits;
 import com.wendify.rewatch.timeline.Timeline;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -27,6 +31,8 @@ public final class RenderQueueScreen extends Screen {
     private final ExportScreen parent;
     private final RenderQueue queue;
     private int px, py, pw, ph, listY, visible, scroll;
+    /** The warning about queued tabs with hidden animation, wrapped to the window; empty when there is none. */
+    private List<FormattedCharSequence> warning = List.of();
     @Nullable
     private StudioMenu menu;
 
@@ -44,11 +50,14 @@ public final class RenderQueueScreen extends Screen {
     protected void init() {
         menu = null;
         pw = Math.min(460, width - 16);
-        int want = BAR + 20 + Math.max(1, queue.size()) * ROW_H + FOOT + 8;
-        ph = Math.min(height - 16, Math.max(BAR + 20 + 3 * ROW_H + FOOT + 8, want));
+        Component hidden = hiddenWarning();
+        warning = hidden == null ? List.of() : font.split(hidden, pw - 20);
+        int warnH = warning.isEmpty() ? 0 : warning.size() * 10 + 4;
+        int want = BAR + 20 + warnH + Math.max(1, queue.size()) * ROW_H + FOOT + 8;
+        ph = Math.min(height - 16, Math.max(BAR + 20 + warnH + 3 * ROW_H + FOOT + 8, want));
         px = (width - pw) / 2;
         py = (height - ph) / 2;
-        listY = py + BAR + 18;
+        listY = py + BAR + 18 + warnH;
         visible = Math.max(1, (py + ph - FOOT - 4 - listY) / ROW_H);
         scroll = Math.max(0, Math.min(scroll, queue.size() - visible));
 
@@ -115,6 +124,20 @@ public final class RenderQueueScreen extends Screen {
 
     private int tabIndex(RenderQueue.Job job) {
         return RenderQueue.resolveTimeline(job, editor().timelines().stream().map(t -> t.name).toList());
+    }
+
+    /** Names the queued tabs whose animation is hidden, or null when none is. */
+    @Nullable
+    private Component hiddenWarning() {
+        Set<String> tabs = new LinkedHashSet<>();
+        for (int i = 0; i < queue.size(); i++) {
+            int tab = tabIndex(queue.get(i));
+            if (tab >= 0 && ExportScreen.hiddenWarning(editor().timelines().get(tab)) != null) {
+                tabs.add(editor().timelines().get(tab).name);
+            }
+        }
+        return tabs.isEmpty() ? null
+                : Component.translatable("rewatch.export.warn.queue", HiddenEdits.list(List.copyOf(tabs)));
     }
 
     private void move(int index, int delta) {
@@ -214,6 +237,10 @@ public final class RenderQueueScreen extends Screen {
         // The settings every job shares.
         Component shared = Component.translatable("rewatch.export.queue.shared", parent.settingsSummary());
         g.drawString(font, font.substrByWidth(shared, pw - 20).getString(), px + 10, py + BAR + 5, Theme.TEXT_DIM, false);
+
+        for (int i = 0; i < warning.size(); i++) {
+            g.drawString(font, warning.get(i), px + 10, py + BAR + 17 + i * 10, Theme.WARNING, false);
+        }
 
         int x = px + 10, w = pw - 20;
         int tabW = Math.min(90, w / 5), rangeW = font.width("00:00.000 → 00:00.000") + 6;

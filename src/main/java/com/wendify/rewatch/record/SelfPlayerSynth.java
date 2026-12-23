@@ -10,6 +10,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
@@ -52,6 +54,11 @@ final class SelfPlayerSynth {
             lastPlayer = player;
             lastLevel = level;
             packets.add(WorldSnapshot.addEntity(player));
+            // Already riding (a boat, a horse...): the snapshot's passenger list for that vehicle was written before
+            // this player existed in the replay, so it lost them. Seat them again now that they do.
+            if (player.getVehicle() != null) {
+                packets.add(new ClientboundSetPassengersPacket(player.getVehicle()));
+            }
             lastData = new byte[0];
             lastEquipment = new byte[0];
             lastX = Double.NaN;
@@ -64,6 +71,11 @@ final class SelfPlayerSynth {
         if (moved || ++ticksSinceFullSync >= 20) {
             if (!player.isPassenger()) {
                 packets.add(new ClientboundTeleportEntityPacket(player));
+            } else {
+                // The seat sets a rider's position; their body still turns and looks up and down.
+                packets.add(new ClientboundMoveEntityPacket.Rot(player.getId(),
+                        (byte) Mth.floor(player.getYRot() * 256.0F / 360.0F),
+                        (byte) Mth.floor(player.getXRot() * 256.0F / 360.0F), player.onGround()));
             }
             lastX = player.getX();
             lastY = player.getY();

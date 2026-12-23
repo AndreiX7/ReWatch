@@ -2,6 +2,7 @@ package com.wendify.rewatch.client.editor;
 
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.ReWatchConfig;
+import com.wendify.rewatch.actor.ActorDirector;
 import com.wendify.rewatch.client.ui.Icons;
 import com.wendify.rewatch.client.ui.Segmented;
 import com.wendify.rewatch.client.ui.StudioButton;
@@ -16,6 +17,7 @@ import com.wendify.rewatch.render.FfmpegLocator;
 import com.wendify.rewatch.render.QueueRunner;
 import com.wendify.rewatch.render.RenderQueue;
 import com.wendify.rewatch.replay.ReplaySession;
+import com.wendify.rewatch.timeline.HiddenEdits;
 import com.wendify.rewatch.timeline.Timeline;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +35,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -118,6 +121,8 @@ public final class ExportScreen extends Screen {
     private final List<int[]> cards = new ArrayList<>();
     /** Where the summary chips, the hint line and the FFmpeg status go. */
     private int chipsY, chipsH, hintY, footY, contentW;
+    /** The warning about hidden animation, wrapped to the window; empty when there is none. */
+    private List<FormattedCharSequence> warning = List.of();
     @Nullable
     private StudioMenu menu;
 
@@ -155,6 +160,27 @@ public final class ExportScreen extends Screen {
             return Component.translatable("rewatch.export.blur.cost", settings.motionBlur);
         }
         return null;
+    }
+
+    /**
+     * A warning when a tab's animation is switched off in the editor: a video leaves it out too. Null when everything
+     * that is animated shows.
+     */
+    @Nullable
+    static Component hiddenWarning(Timeline t) {
+        if (!ActorDirector.showEdits && !t.actors().isEmpty()) {
+            return Component.translatable("rewatch.export.warn.all_hidden", Component.translatable("rewatch.actor.all_off"));
+        }
+        List<String> names = HiddenEdits.names(t);
+        return names.isEmpty() ? null : Component.translatable("rewatch.export.warn.edits_hidden",
+                Component.translatable("rewatch.actor.edits_off"), HiddenEdits.list(names));
+    }
+
+    /** Wraps the warning to a width and returns the height it needs above the footer. */
+    private int wrapWarning(int w) {
+        Component c = hiddenWarning(editor.timeline());
+        warning = c == null ? List.of() : font.split(c, w);
+        return warning.isEmpty() ? 0 : warning.size() * 10 + 2;
     }
 
     /** The clip summary: timeline, range, length, frames, and rough size and time. */
@@ -238,7 +264,7 @@ public final class ExportScreen extends Screen {
         int singleW = Math.min(340, width - 16);
         int singleChips = chipLines(singleW - 20) * 14;
         int singleH = BAR + 6 + singleChips + 4 + videoHeight() + blurHeight() + optionsHeight() + fileHeight() + 3 * CARD_GAP
-                + 14 + footer;
+                + 14 + footer + wrapWarning(singleW - 20);
         boolean twoColumns = singleH > height - 12 && width >= 360;
         int columnW;
         if (twoColumns) {
@@ -247,7 +273,7 @@ public final class ExportScreen extends Screen {
             chipsH = chipLines(panelW - 20) * 14;
             int left = videoHeight() + CARD_GAP + blurHeight();
             int right = optionsHeight() + CARD_GAP + fileHeight();
-            panelH = Math.min(height - 8, BAR + 6 + chipsH + 4 + Math.max(left, right) + 14 + footer);
+            panelH = Math.min(height - 8, BAR + 6 + chipsH + 4 + Math.max(left, right) + 14 + footer + wrapWarning(panelW - 20));
         } else {
             panelW = singleW;
             columnW = panelW - 20;
@@ -804,6 +830,10 @@ public final class ExportScreen extends Screen {
         }
         if (hint != null) {
             g.drawCenteredString(font, font.substrByWidth(hint, w).getString(), width / 2, hintY, hintColor);
+        }
+        for (int i = 0; i < warning.size(); i++) {
+            FormattedCharSequence line = warning.get(i);
+            g.drawString(font, line, (width - font.width(line)) / 2, hintY - 2 - (warning.size() - i) * 10, Theme.WARNING, false);
         }
         if (menu != null) {
             menu.render(g, mouseX, mouseY);

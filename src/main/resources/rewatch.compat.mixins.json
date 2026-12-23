@@ -5,7 +5,8 @@
   "plugin": "com.wendify.rewatch.mixin.compat.CompatMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "DistantHorizonsCloudsMixin"
+    "DistantHorizonsCloudsMixin",
+    "IrisPreviousViewMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -23,6 +23,9 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".DistantHorizonsCloudsMixin")) {
             return installed("distanthorizons");
         }
+        if (mixinClassName.endsWith(".IrisPreviousViewMixin")) {
+            return installed("iris");
+        }
         return true;
     }
 

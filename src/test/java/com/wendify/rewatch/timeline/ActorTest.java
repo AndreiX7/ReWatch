@@ -89,4 +89,20 @@ class ActorTest {
         assertEquals(-2.0, at[2], 1e-6);
         assertEquals(85, at[3], 1e-6);
     }
+
+    @Test
+    void namesActorsWithHiddenEdits() {
+        Timeline t = new Timeline();
+        Actor shown = t.addActor(ID, Actor.Kind.RECORDED, "Shown");
+        shown.pose().set(0, lying());
+        Actor empty = t.addActor(new UUID(0, 1), Actor.Kind.RECORDED, "Nothing to hide");
+        empty.visible = false;
+        assertEquals(java.util.List.of(), HiddenEdits.names(t));
+        Actor hidden = t.addActor(new UUID(0, 2), Actor.Kind.RECORDED, "Zombie");
+        hidden.visible = false;
+        hidden.mouth().set(0, MouthShape.OPEN);
+        assertEquals(java.util.List.of("Zombie"), HiddenEdits.names(t));
+        assertEquals("a, b, c", HiddenEdits.list(java.util.List.of("a", "b", "c")));
+        assertEquals("a, b, c +2", HiddenEdits.list(java.util.List.of("a", "b", "c", "d", "e")));
+    }
 }

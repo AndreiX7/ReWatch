@@ -18,6 +18,12 @@ public final class Environment {
     private Environment() {
     }
 
+    /** The replay closed: forget its world, so it can leave memory. */
+    public static void clear() {
+        savedFor = null;
+        weatherOverridden = false;
+    }
+
     public static void apply(Timeline t) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) {

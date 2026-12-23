@@ -3,7 +3,6 @@ package com.wendify.rewatch.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wendify.rewatch.actor.ActorDirector;
-import com.wendify.rewatch.actor.DebugActors;
 import com.wendify.rewatch.actor.DragonRig;
 import com.wendify.rewatch.timeline.Pose;
 import java.util.Map;
@@ -75,7 +74,7 @@ public abstract class DragonModelMixin {
         if (bones.isEmpty() || !DragonRig.posesAny(bones)) {
             return;
         }
-        DragonRig.render(rewatch$parts(), entity, a, bones, rewatch$debugJaw(), poseStack, buffer, light, overlay,
+        DragonRig.render(rewatch$parts(), entity, a, bones, rewatch$talkingJaw(), poseStack, buffer, light, overlay,
                 color);
         rewatch$endCapture();
         ci.cancel();
@@ -108,22 +107,19 @@ public abstract class DragonModelMixin {
             target = "Lnet/minecraft/client/model/geom/ModelPart;xRot:F", opcode = org.objectweb.asm.Opcodes.PUTFIELD,
             ordinal = 0))
     private void rewatch$jaw(ModelPart jaw, float vanilla) {
-        Float talking = rewatch$debugJaw();
+        Float talking = rewatch$talkingJaw();
         jaw.xRot = talking != null ? talking : vanilla;
     }
 
-    /** The debug talking mouth's jaw angle, or null when this dragon is not talking. */
+    /** The jaw angle of the mouth keys, or null when this dragon is not talking. */
     @Unique
     @Nullable
-    private Float rewatch$debugJaw() {
+    private Float rewatch$talkingJaw() {
         if (entity != null && !com.wendify.rewatch.actor.ActorDirector.isEmpty()) {
             com.wendify.rewatch.actor.ActorDirector.Resolved r = com.wendify.rewatch.actor.ActorDirector.mouth(entity);
             if (r != null) {
                 return r.mouth().jawAngle();
             }
-        }
-        if (entity != null && !DebugActors.isEmpty() && DebugActors.mouth(entity) != DebugActors.MouthMode.OFF) {
-            return DebugActors.talkingShape().jawAngle();
         }
         return null;
     }

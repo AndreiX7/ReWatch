@@ -91,6 +91,7 @@ public final class EditorState {
             current.saveNow();
             current = null;
         }
+        ActorEvents.clear();
     }
 
     private void load() {
@@ -903,7 +904,7 @@ public final class EditorState {
         }
         try {
             String old = Files.readString(file, StandardCharsets.UTF_8);
-            Path bak = file.resolveSibling(file.getFileName() + ".bak");
+            Path bak = file.resolveSibling(RecordingFiles.baseName(session.file()) + RecordingFiles.TIMELINE_BACKUP_SUFFIX);
             if (!old.contains("\"actors\"") && !old.contains("\"voices\"") && !Files.exists(bak)) {
                 Files.writeString(bak, old, StandardCharsets.UTF_8);
             }

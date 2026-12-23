@@ -57,6 +57,13 @@ final class ActorEvents {
         }
     }
 
+    /** The replay closed: let go of it, or its whole world stays in memory until the next one opens. */
+    static void clear() {
+        scanned = null;
+        pending = null;
+        byEntity = Map.of();
+    }
+
     static List<EventScanner.Event> forActor(Actor a) {
         return a.kind == Actor.Kind.RECORDED ? byEntity.getOrDefault(a.entity, List.of()) : List.of();
     }

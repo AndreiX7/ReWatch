@@ -75,7 +75,6 @@ public final class ClientEvents {
             recorder.tick();
         }
         ExportJob.onTick();
-        com.wendify.rewatch.actor.DebugActors.handleKeys(mc);
         ReplaySession session = ReplaySession.current();
         if (session == null) {
             handleRecordingKeys(mc);
@@ -328,7 +327,6 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
-        com.wendify.rewatch.actor.DebugActors.clear();
         com.wendify.rewatch.actor.MouthColors.clear();
         com.wendify.rewatch.actor.ActorDirector.clear();
         com.wendify.rewatch.actor.PuppetPlayer.releaseFileTextures();
@@ -338,6 +336,7 @@ public final class ClientEvents {
         if (session != null && event.getConnection() == session.connection()) {
             ExportJob.cancelRunning();
             EditorState.closed();
+            Environment.clear();
             session.cleanup();
             replayEnded = true;
             return;

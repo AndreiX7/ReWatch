@@ -11,9 +11,28 @@ class PoseLibraryTest {
         Pose wave = PoseLibrary.build(PoseLibrary.Entry.WAVE, 0.6, 1.8, null);
         Pose m = PoseLibrary.mirror(wave);
         assertEquals(-160, m.bones().get("left_arm").x(), 1e-9);
-        assertEquals(-20, m.bones().get("left_arm").z(), 1e-9);
+        assertEquals(20, m.bones().get("left_arm").z(), 1e-9);
         assertEquals(0, m.bones().get("right_arm").x(), 1e-9);
         assertEquals(wave, PoseLibrary.mirror(m));
+    }
+
+    /** Sideways reach of a hand, from the shoulder: negative is the body's right (the game turns a part x, then y, then z). */
+    private static double reach(Pose.Bone b) {
+        double x = Math.toRadians(b.x()), y = Math.toRadians(b.y()), z = Math.toRadians(b.z());
+        double down = Math.cos(x), back = Math.sin(x);
+        return Math.cos(z) * Math.sin(y) * back - Math.sin(z) * down;
+    }
+
+    @Test
+    void raisedHandsNeverCrossTheFace() {
+        for (PoseLibrary.Entry e : new PoseLibrary.Entry[] {PoseLibrary.Entry.WAVE, PoseLibrary.Entry.CHEER,
+                PoseLibrary.Entry.HANDS_UP, PoseLibrary.Entry.T_POSE, PoseLibrary.Entry.SHRUG}) {
+            Pose p = PoseLibrary.build(e, 0.6, 1.8, null);
+            assertTrue(reach(p.bones().get("right_arm")) < -0.1, e + " right hand");
+            if (e != PoseLibrary.Entry.WAVE) {
+                assertTrue(reach(p.bones().get("left_arm")) > 0.1, e + " left hand");
+            }
+        }
     }
 
     @Test

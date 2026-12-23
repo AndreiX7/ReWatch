@@ -2,7 +2,6 @@ package com.wendify.rewatch.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wendify.rewatch.actor.ActorDirector;
-import com.wendify.rewatch.actor.DebugActors;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -44,9 +43,6 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         if (com.wendify.rewatch.actor.PuppetDirector.hasGait()) {
             com.wendify.rewatch.actor.PuppetDirector.gaitRoot(entity, model, poseStack);
         }
-        if (!DebugActors.isEmpty()) {
-            DebugActors.applyRoot(entity, poseStack);
-        }
     }
 
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Lnet/minecraft/world/entity/Entity;FFFFF)V", shift = At.Shift.AFTER))
@@ -57,9 +53,6 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         }
         if (!ActorDirector.isEmpty()) {
             ActorDirector.partPose(entity, model);
-        }
-        if (!DebugActors.isEmpty()) {
-            DebugActors.applyParts(entity, model);
         }
         if (com.wendify.rewatch.client.editor.PartCapture.wants(entity)) {
             com.wendify.rewatch.client.editor.PartCapture.beginLiving(entity, model);
@@ -72,7 +65,6 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         if (com.wendify.rewatch.client.editor.PartCapture.active) {
             com.wendify.rewatch.client.editor.PartCapture.end();
         }
-        DebugActors.restoreParts();
         com.wendify.rewatch.actor.Rigs.restore();
         ActorDirector.endLiving(entity);
     }

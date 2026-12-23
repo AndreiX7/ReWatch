@@ -33,7 +33,6 @@ import org.jetbrains.annotations.Nullable;
 /** Where a player puppet's skin comes from: a recorded player, a player name (looked up once), or a PNG file. */
 public final class SkinSources {
     public static final String SKINS_DIR = "skins";
-    public static final String ASSETS_SUFFIX = ".assets";
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private static final Duration TIMEOUT = Duration.ofSeconds(8);
     private static final Map<String, CompletableFuture<PuppetSpec.Skin>> LOOKUPS = new ConcurrentHashMap<>();
@@ -192,7 +191,7 @@ public final class SkinSources {
     }
 
     public static Path assetsDir(Path rwr) {
-        return rwr.resolveSibling(RecordingFiles.baseName(rwr) + ASSETS_SUFFIX);
+        return rwr.resolveSibling(RecordingFiles.baseName(rwr) + RecordingFiles.ASSETS_SUFFIX);
     }
 
     /** A skin file's place in the open recording's asset folder, or null when no replay is open. */

@@ -45,6 +45,15 @@ public final class AnchorHistory {
         return blend(timeMs, true) != null;
     }
 
+    /**
+     * The time to look up here for a replay time. Samples sit on whole ticks (multiples of 50 ms), but the replay's own
+     * ticks end wherever playing started ({@code clockMs}, say 20 ms past one). Without moving the time by that much the
+     * camera is up to half a tick away from what is drawn, and shakes against an entity whose speed changes.
+     */
+    public static double onTicks(double timeMs, double clockMs) {
+        return timeMs - (clockMs - Math.round(clockMs / TICK_MS) * TICK_MS);
+    }
+
     /** The anchor at a replay time, with turning and height averaged over the last {@code smoothing} seconds. */
     @Nullable
     public double[] at(double timeMs, double smoothing) {

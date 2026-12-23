@@ -7,7 +7,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * One-click whole-body poses for the beginner posing panel, plus mirroring. Bone angles follow the game's models
  * (degrees on xRot / yRot / zRot): a negative X raises an arm or leg forward, a positive Z swings the right arm or leg
- * out to its side (negative Z for the left). Lying poses turn the whole body with a root from {@link Pose}.
+ * out to its side (negative Z for the left), and the other way round once an arm is raised overhead. Lying poses turn the whole body with a root from {@link Pose}.
  */
 public final class PoseLibrary {
     private PoseLibrary() {
@@ -58,7 +58,7 @@ public final class PoseLibrary {
                 root = new Pose.Root(0, 0, 0, 0, -height * 0.19, 0, 1);
             }
             case WAVE -> {
-                b.put("right_arm", Pose.Bone.of(-160, 0, 20));
+                b.put("right_arm", Pose.Bone.of(-160, 0, -20));
                 b.put("head", Pose.Bone.of(-5, 0, 0));
             }
             case POINT -> b.put("right_arm", Pose.Bone.of(-90, 0, 0));
@@ -71,8 +71,8 @@ public final class PoseLibrary {
                 b.put("left_arm", Pose.Bone.of(0, 0, -90));
             }
             case CHEER -> {
-                b.put("right_arm", Pose.Bone.of(-150, 0, 30));
-                b.put("left_arm", Pose.Bone.of(-150, 0, -30));
+                b.put("right_arm", Pose.Bone.of(-150, 0, -30));
+                b.put("left_arm", Pose.Bone.of(-150, 0, 30));
                 b.put("head", Pose.Bone.of(-20, 0, 0));
             }
             case SHRUG -> {

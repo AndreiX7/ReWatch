@@ -44,10 +44,6 @@ public final class Keybinds {
     public static final KeyMapping SPECTATE = key("spectate", GLFW.GLFW_KEY_G, KeyConflictContext.IN_GAME);
     public static final KeyMapping EXPORT = key("export", GLFW.GLFW_KEY_X, KeyConflictContext.IN_GAME);
 
-    // Phase 0 spike (debug): pose / mouth on the entity in view. Anywhere, also outside replays.
-    public static final KeyMapping DEBUG_POSE = key("debug_pose", GLFW.GLFW_KEY_J, KeyConflictContext.IN_GAME);
-    public static final KeyMapping DEBUG_MOUTH = key("debug_mouth", GLFW.GLFW_KEY_U, KeyConflictContext.IN_GAME);
-
     private Keybinds() {
     }
 

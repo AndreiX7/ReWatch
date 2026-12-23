@@ -78,6 +78,7 @@ public final class ActorDirector {
     public static void clear() {
         FRAME.clear();
         frameTimeline = null;
+        borrowed = null;
         PuppetDirector.clear();
     }
 

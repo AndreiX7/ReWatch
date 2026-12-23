@@ -29,6 +29,7 @@ import java.util.UUID;
 import com.wendify.rewatch.timeline.AnchorHistory;
 import com.wendify.rewatch.timeline.PathEvaluator;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.SectionPos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -123,6 +124,12 @@ public final class ReplaySession {
     private double pendingSeek = Double.NaN;
     /** While the world is being emptied for a snapshot: everything goes, flying arrows included. */
     private boolean clearing;
+    /** The terrain sections the recording has changed so far; drawn once more after each jump. */
+    private final ChangedSections changedSections = new ChangedSections();
+    /** Quiet time of the terrain builder before a jump counts as drawn. */
+    private static final long TERRAIN_QUIET_MS = 300;
+    private boolean terrainStale;
+    private long terrainQuietSince;
     private int seekTasks;
 
     private ReplaySession(Minecraft mc, Path file, RecordingReader reader) throws IOException {
@@ -322,6 +329,7 @@ public final class ReplaySession {
         if (closing) {
             return;
         }
+        refreshTerrain();
         channel.runPendingTasks();
         channel.releaseOutbound();
         if (!loaded) {
@@ -470,6 +478,7 @@ public final class ReplaySession {
         }
         if (packet instanceof ClientboundRespawnPacket) {
             camera.onRespawn();
+            changedSections.clear();
         }
         if (packet instanceof ClientboundLoginPacket login) {
             DistantHorizonsSupport.prepare(meta, login.commonPlayerSpawnInfo());
@@ -487,8 +496,11 @@ public final class ReplaySession {
                 return;
             }
         }
-        if (fastForwarding && changesBlocks(packet)) {
-            settleLight();
+        if (changesBlocks(packet)) {
+            changedSections.note(packet);
+            if (fastForwarding) {
+                settleLight();
+            }
         }
         net.minecraft.world.entity.projectile.AbstractArrow heldBack = arrowHeldBack(packet);
         LocalPlayer player = mc.player;
@@ -663,17 +675,43 @@ public final class ReplaySession {
             }
             restore(snapshot);
             clearParticles();
-        } else if (timeMs < from) {
-            clearParticles();
         }
         if (timeMs < from) {
             double skippedFrom = timeMs;
             deliverUpTo(from, true, true);
             timeMs = from;
             catchUp(skippedFrom, from);
+            // Only now: a firework that went off in the skipped part has just left its sparks behind.
+            clearParticles();
         }
         playUpTo(target);
+        terrainStale = true;
+        terrainQuietSince = 0;
         ReWatch.LOGGER.debug("Went from {} to {} ms in {} ms", (long) left, (long) target, net.minecraft.Util.getMillis() - started);
+    }
+
+    /**
+     * Once the terrain has come to rest after a jump, draws the sections the recording changes a second time (see
+     * {@link ChangedSections}). Called every tick, and every frame while an export waits.
+     *
+     * @return whether that is still to come
+     */
+    public boolean refreshTerrain() {
+        if (!terrainStale || mc.level == null) {
+            return false;
+        }
+        long now = net.minecraft.Util.getMillis();
+        if (isSeeking() || !mc.levelRenderer.hasRenderedAllSections()) {
+            terrainQuietSince = 0;
+        } else if (terrainQuietSince == 0) {
+            terrainQuietSince = now;
+        } else if (now - terrainQuietSince >= TERRAIN_QUIET_MS) {
+            terrainStale = false;
+            changedSections.all().forEach(section -> mc.levelRenderer.setSectionDirty(SectionPos.x(section),
+                    SectionPos.y(section), SectionPos.z(section)));
+            ReWatch.LOGGER.debug("Drew {} changed sections again after a jump", changedSections.all().size());
+        }
+        return terrainStale;
     }
 
     /** Smoke, sparks and the like from the moment being left. */
@@ -1035,7 +1073,7 @@ public final class ReplaySession {
             }
             observe(e, history);
         }
-        return history == null ? null : history.at(timeMs, smoothing);
+        return history == null ? null : history.at(AnchorHistory.onTicks(timeMs, this.timeMs), smoothing);
     }
 
     /** An entity's anchor at a replay time, only when it was seen then (null when that moment is not known yet). */
@@ -1048,7 +1086,7 @@ public final class ReplaySession {
         }
         double[] anchor = anchor(id, timeMs, smoothing);
         AnchorHistory history = anchors.get(id);
-        return history != null && history.saw(timeMs) ? anchor : null;
+        return history != null && history.saw(AnchorHistory.onTicks(timeMs, this.timeMs)) ? anchor : null;
     }
 
     /** Records an entity's anchor at the current tick and the one before (its previous position). */

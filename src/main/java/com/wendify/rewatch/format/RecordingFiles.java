@@ -31,6 +31,12 @@ public final class RecordingFiles {
     public static final String TIMELINE_SUFFIX = ".timeline.json";
     /** The recording's render queue (see render/RenderQueue), beside its timeline file. */
     public static final String QUEUE_SUFFIX = ".queue.json";
+    /** Folder with the recording's voice lines and skin files, beside its timeline file. */
+    public static final String ASSETS_SUFFIX = ".assets";
+    /** The timeline as ReWatch 0.1 left it, kept when 0.2 first adds characters or voices to it. */
+    public static final String TIMELINE_BACKUP_SUFFIX = TIMELINE_SUFFIX + ".bak";
+    /** Everything that belongs to a recording and carries its name. */
+    private static final List<String> COMPANIONS = List.of(TIMELINE_SUFFIX, TIMELINE_BACKUP_SUFFIX, QUEUE_SUFFIX, ASSETS_SUFFIX);
 
     private RecordingFiles() {
     }
@@ -59,7 +65,10 @@ public final class RecordingFiles {
         return s.length() > 80 ? s.substring(0, 80) : s;
     }
 
-    /** A free base name in the folder, adding " (2)", " (3)" ... when needed. */
+    /**
+     * A free base name in the folder, adding " (2)", " (3)" ... when needed. Files left behind by another recording
+     * take their name too, so a recording never picks up a timeline or voices that are not its own.
+     */
     public static String uniqueName(Path dir, String wanted) {
         String base = sanitize(wanted);
         String name = base;
@@ -70,7 +79,8 @@ public final class RecordingFiles {
     }
 
     private static boolean exists(Path dir, String base) {
-        return Files.exists(dir.resolve(base + EXTENSION)) || Files.exists(dir.resolve(base + EXTENSION + TMP_SUFFIX));
+        return Files.exists(dir.resolve(base + EXTENSION)) || Files.exists(dir.resolve(base + EXTENSION + TMP_SUFFIX))
+                || COMPANIONS.stream().anyMatch(suffix -> Files.exists(dir.resolve(base + suffix)));
     }
 
     public static Path timelineFile(Path rwr) {
@@ -214,34 +224,48 @@ public final class RecordingFiles {
         }
     }
 
-    /** Renames a recording and its timeline; returns the new path. */
+    /** Renames a recording with everything that belongs to it; returns the new path. */
     public static Path rename(Path rwr, String newName) throws IOException {
-        String base = uniqueName(rwr.getParent(), newName);
-        Path target = rwr.resolveSibling(base + EXTENSION);
-        Path timeline = timelineFile(rwr);
-        Files.move(rwr, target);
-        if (Files.exists(timeline)) {
-            Files.move(timeline, timelineFile(target));
-        }
-        Path queue = queueFile(rwr);
-        if (Files.exists(queue)) {
-            Files.move(queue, queueFile(target));
-        }
-        return target;
+        return moveAll(rwr, rwr.getParent(), newName);
     }
 
-    /** Moves a recording (and its timeline) to a "trash" folder next to it, so a delete can be undone by hand. */
+    /** Moves a recording with everything that belongs to it to a "trash" folder next to it, so a delete can be undone by hand. */
     public static void moveToTrash(Path rwr) throws IOException {
         Path trash = rwr.resolveSibling(".trash");
         Files.createDirectories(trash);
-        Path timeline = timelineFile(rwr);
-        RecordingWriter.moveReplacing(rwr, trash.resolve(rwr.getFileName()));
-        if (Files.exists(timeline)) {
-            RecordingWriter.moveReplacing(timeline, trash.resolve(timeline.getFileName()));
-        }
-        Path queue = queueFile(rwr);
-        if (Files.exists(queue)) {
-            RecordingWriter.moveReplacing(queue, trash.resolve(queue.getFileName()));
+        moveAll(rwr, trash, baseName(rwr));
+    }
+
+    /**
+     * Moves a recording, its timeline, render queue, voice lines and skins to a free name in a folder. They find each
+     * other by name, so it is all or nothing: when one cannot be moved (a file still in use), the others go back.
+     */
+    private static Path moveAll(Path rwr, Path dir, String wanted) throws IOException {
+        String from = baseName(rwr);
+        String to = uniqueName(dir, wanted);
+        List<Path[]> moved = new ArrayList<>();
+        try {
+            for (String suffix : COMPANIONS) {
+                Path file = rwr.resolveSibling(from + suffix);
+                if (Files.exists(file)) {
+                    Path target = dir.resolve(to + suffix);
+                    Files.move(file, target);
+                    moved.add(new Path[] {file, target});
+                }
+            }
+            Path target = dir.resolve(to + EXTENSION);
+            Files.move(rwr, target);
+            return target;
+        } catch (IOException e) {
+            for (int i = moved.size() - 1; i >= 0; i--) {
+                try {
+                    Files.move(moved.get(i)[1], moved.get(i)[0]);
+                } catch (IOException back) {
+                    LOGGER.error("Could not move {} back", moved.get(i)[1], back);
+                    e.addSuppressed(back);
+                }
+            }
+            throw e;
         }
     }
 

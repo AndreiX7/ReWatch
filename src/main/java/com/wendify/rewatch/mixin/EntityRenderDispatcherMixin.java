@@ -2,7 +2,6 @@ package com.wendify.rewatch.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wendify.rewatch.actor.ActorDirector;
-import com.wendify.rewatch.actor.DebugActors;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -54,9 +53,6 @@ public abstract class EntityRenderDispatcherMixin {
         boolean living = getRenderer(entity) instanceof LivingEntityRenderer<?, ?>;
         if (!ActorDirector.isEmpty()) {
             ActorDirector.beforeRenderer(entity, partialTick, poseStack, living);
-        }
-        if (!DebugActors.isEmpty() && !living) {
-            DebugActors.applyRootOther(entity, poseStack);
         }
     }
 }
