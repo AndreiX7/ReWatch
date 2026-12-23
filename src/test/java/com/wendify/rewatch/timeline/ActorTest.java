@@ -105,4 +105,34 @@ class ActorTest {
         assertEquals("a, b, c", HiddenEdits.list(java.util.List.of("a", "b", "c")));
         assertEquals("a, b, c +2", HiddenEdits.list(java.util.List.of("a", "b", "c", "d", "e")));
     }
+
+    private static boolean leavesItsBox(Pose.Root root, Pose.Pin pin) {
+        return PoseBlend.whole(new Pose(root, Map.of(), pin, false)).leavesItsBox();
+    }
+
+    @Test
+    void aBodyDrawnOutsideItsBoxIsNotCulledByTheBox() {
+        assertTrue(leavesItsBox(new Pose.Root(0, 0, 0, 0, 0, 0, 8), null), "giant");
+        assertTrue(leavesItsBox(new Pose.Root(0, 0, 0, 0, 3, 0, 1), null), "lifted");
+        assertTrue(leavesItsBox(new Pose.Root(0, 0, 0, -2, 0, 0, 1), null), "moved aside");
+        assertTrue(leavesItsBox(new Pose.Root(0, 0, 0, 0, 0, 2, 0.5), null), "small but moved");
+        assertTrue(leavesItsBox(new Pose.Root(90, 0, 0, 0, 0, 0, 1), null), "lying");
+        assertTrue(leavesItsBox(new Pose.Root(0, 0, -80, 0, 0, 0, 1), null), "leaning sideways");
+        assertTrue(leavesItsBox(Pose.Root.IDENTITY, new Pose.Pin(1, 2, 3, 0)), "pinned");
+    }
+
+    @Test
+    void aBodyInsideItsBoxIsCulledAsBefore() {
+        assertFalse(leavesItsBox(Pose.Root.IDENTITY, null), "limbs only");
+        assertFalse(leavesItsBox(new Pose.Root(0, 135, 0, 0, 0, 0, 1), null), "turned on the spot");
+        assertFalse(leavesItsBox(new Pose.Root(0, 0, 0, 0, 0, 0, 0.5), null), "smaller");
+    }
+
+    @Test
+    void aGrowingBodyLeavesItsBoxFromTheStart() {
+        Pose giant = new Pose(new Pose.Root(0, 0, 0, 0, 0, 0, 8), Map.of(), null, false);
+        assertFalse(PoseBlend.blend(null, giant, 0).leavesItsBox());
+        assertTrue(PoseBlend.blend(null, giant, 0.05).leavesItsBox());
+        assertTrue(PoseBlend.blend(giant, null, 0.95).leavesItsBox());
+    }
 }

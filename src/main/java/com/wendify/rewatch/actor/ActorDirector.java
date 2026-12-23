@@ -125,10 +125,10 @@ public final class ActorDirector {
         return r != null && r.hidden();
     }
 
-    /** Whether the entity is drawn somewhere other than its own place, so frustum culling must not drop it. */
-    public static boolean pinned(Entity e) {
+    /** Whether the entity's body is drawn outside its own bounding box, so culling by that box must not drop it. */
+    public static boolean leavesItsBox(Entity e) {
         Resolved r = get(e);
-        return r != null && r.pose() != null && r.pose().pinned();
+        return r != null && r.pose() != null && r.pose().leavesItsBox();
     }
 
     // ------------------------------------------------------------------ render hooks

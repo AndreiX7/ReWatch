@@ -12,6 +12,10 @@ description = '''${mod_description}'''
 # Client-only: servers do not need ReWatch, and the server list should not flag servers without it.
 displayTest = "IGNORE_ALL_VERSIONS"
 
+# Sodium hands this class a switch to finish all land within each frame, used while a video renders.
+[modproperties.${mod_id}]
+"frex:flawless_frames_handler" = "com.wendify.rewatch.compat.SodiumLand"
+
 [[mixins]]
 config = "rewatch.mixins.json"
 

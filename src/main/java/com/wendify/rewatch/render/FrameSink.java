@@ -37,6 +37,8 @@ public interface FrameSink {
     final class Ffmpeg implements FrameSink {
         private static final int REPLACE_ATTEMPTS = 120;
         private static final long REPLACE_PAUSE_MS = 250;
+        private static final int DELETE_ATTEMPTS = 40;
+        private static final long DELETE_PAUSE_MS = 25;
 
         private final Path exe;
         private final Process process;
@@ -212,8 +214,26 @@ public interface FrameSink {
             process.destroyForcibly();
             try {
                 process.waitFor(5, TimeUnit.SECONDS);
-                Files.deleteIfExists(output);
-            } catch (Exception ignored) {
+                deleteUnfinished(output);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException e) {
+                ReWatch.LOGGER.warn("Could not delete the unfinished video {}", output, e);
+            }
+        }
+
+        /** Windows holds the file for a moment (about 20 ms) after FFmpeg has ended: the first try fails there. */
+        private static void deleteUnfinished(Path file) throws IOException, InterruptedException {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    Files.deleteIfExists(file);
+                    return;
+                } catch (java.nio.file.FileSystemException e) {
+                    if (attempt >= DELETE_ATTEMPTS) {
+                        throw e;
+                    }
+                }
+                Thread.sleep(DELETE_PAUSE_MS);
             }
         }
 

@@ -9,6 +9,8 @@ import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.client.editor.EditorScreen;
 import com.wendify.rewatch.client.editor.EditorState;
 import com.wendify.rewatch.client.ui.Theme;
+import com.wendify.rewatch.compat.SodiumLand;
+import com.wendify.rewatch.mixin.LevelRendererAccessor;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.CameraPose;
 import com.wendify.rewatch.timeline.PathEvaluator;
@@ -28,6 +30,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -75,7 +78,6 @@ public final class ExportJob {
     private static final int WARMUP_SETTLED_FRAMES = 40;
     /** For 360°, the views other than the front one: how long each must have looked finished before filming starts. */
     private static final long WARMUP_VIEW_SETTLED_MS = 700;
-    private static final long FRAME_SETTLE_TIMEOUT_MS = 3_000;
     /** A camera that sees every point at the same place, off the screen (also when used as both view and projection). */
     public static final org.joml.Matrix4fc OFF_SCREEN = new org.joml.Matrix4f().zero().m30(3).m31(3).m32(3).m33(1);
 
@@ -131,7 +133,7 @@ public final class ExportJob {
     private double targetMs;
     private float partial;
     private boolean targetSet;
-    private long holdingSince;
+    private final SettleWait settle = new SettleWait();
     private final long startedAt = Util.getMillis();
 
     // GPU read-back and blending.
@@ -389,7 +391,7 @@ public final class ExportJob {
             ticksNeeded = n;
             partial = (float) Math.max(0, Math.min(0.9999, (targetMs - (baseMs + TICK_MS * (n - 1))) / TICK_MS));
             targetSet = true;
-            holdingSince = Util.getMillis();
+            settle.begin(Util.getMillis());
         }
         int give = Math.min(10, ticksNeeded - ticksIssued);
         ticksIssued += give;
@@ -464,9 +466,14 @@ public final class ExportJob {
         return new CameraPose(p.x, p.y, p.z, camera.getYRot(), camera.getXRot(), session.camera().roll(), 90);
     }
 
+    /** After a frame: whether it showed all the land in view, with nothing found, being built or lit after it. */
     private boolean worldSettled() {
-        return mc.levelRenderer.hasRenderedAllSections() && (mc.level == null
-                || mc.level.isLightUpdateQueueEmpty() && !mc.level.getLightEngine().hasLightWork());
+        // Every part is asked each time: some answer for the time since they were last asked.
+        boolean searching = ((PendingLand) ((LevelRendererAccessor) mc.levelRenderer).rewatch$sectionOcclusionGraph()).rewatch$pending();
+        SectionRenderDispatcher builder = mc.levelRenderer.getSectionRenderDispatcher();
+        boolean building = builder != null && ((PendingLand) builder).rewatch$pending();
+        return !searching && !building && !SodiumLand.isPending() && mc.levelRenderer.hasRenderedAllSections()
+                && (mc.level == null || mc.level.isLightUpdateQueueEmpty() && !mc.level.getLightEngine().hasLightWork());
     }
 
     private void frameEnd() {
@@ -514,6 +521,11 @@ public final class ExportJob {
                     ticksIssued = 0;
                     targetSet = false;
                     session.setPaused(false);
+                    if (settings.waitForChunks) {
+                        SodiumLand.finishWithinFrame(true);
+                        ReWatch.LOGGER.info("Every picture waits for its land ({})", SodiumLand.isOffered()
+                                ? "Sodium finishes it within the frame" : "drawing again until it is there");
+                    }
                     if (sounds != null) {
                         sounds.setListening(true);
                     }
@@ -542,8 +554,14 @@ public final class ExportJob {
         if (target.width != renderW || target.height != renderH) {
             return; // the size is being re-applied
         }
-        if (settings.waitForChunks && !worldSettled() && Util.getMillis() - holdingSince < FRAME_SETTLE_TIMEOUT_MS) {
-            return; // render the same moment again once the world has caught up
+        if (settings.waitForChunks) {
+            int before = settle.givenUp();
+            if (settle.hold(worldSettled(), Util.getMillis())) {
+                return; // render the same moment again once the world has caught up
+            }
+            if (before == 0 && settle.givenUp() > 0) {
+                ReWatch.LOGGER.warn("Frame {} was taken before all its land was ready: the wait took too long", frameIndex);
+            }
         }
         if (sounds != null && subIndex == 0) {
             sounds.frame();
@@ -711,6 +729,10 @@ public final class ExportJob {
 
     private void restore() {
         running = null;
+        SodiumLand.finishWithinFrame(false);
+        if (settle.givenUp() > 0) {
+            ReWatch.LOGGER.warn("{} pictures (samples, with motion blur) were taken before all their land was ready", settle.givenUp());
+        }
         if (sounds != null) {
             sounds.stop();
         }

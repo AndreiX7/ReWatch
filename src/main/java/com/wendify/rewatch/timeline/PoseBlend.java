@@ -28,6 +28,15 @@ public final class PoseBlend {
         public boolean pinned() {
             return pinFrom != null || pinTo != null;
         }
+
+        /**
+         * Whether the body can be drawn outside the entity's own bounding box: pinned, bigger, moved, or tipped over.
+         * Turned on the spot, smaller, or with only its limbs posed it stays (nearly) inside.
+         */
+        public boolean leavesItsBox() {
+            return pinned() || root.scale() > 1 || root.x() != 0 || root.y() != 0 || root.z() != 0
+                    || root.pitch() != 0 || root.roll() != 0;
+        }
     }
 
     /** The pose at a time, or null where the entity is left as recorded. */

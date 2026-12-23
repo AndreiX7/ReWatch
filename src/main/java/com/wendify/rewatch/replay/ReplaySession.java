@@ -118,6 +118,7 @@ public final class ReplaySession {
      * ticks, so they are moved on afterwards (see {@link #catchUp}).
      */
     private final it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap placedAt = new it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap();
+    private final RecordedServer recordedServer = new RecordedServer();
     /** The replay time of the packet being handed over. */
     private double deliveringMs;
     /** Seek requested from the UI; applied at the next tick. */
@@ -202,7 +203,8 @@ public final class ReplaySession {
                 ClientRegistryLayer.createRegistryAccess().compositeAccess(), FeatureFlags.DEFAULT_FLAGS, null, null,
                 null, Map.of(), null, false, Map.of(), ServerLinks.EMPTY, ConnectionType.NEOFORGE);
         ClientConfigurationPacketListenerImpl listener = new ClientConfigurationPacketListenerImpl(mc, connection, cookie);
-        // The channels are set up above, as a NeoForge server would have negotiated them; tell the listener so.
+        // The channels are set up above, as a NeoForge server would have negotiated them; tell the listener so. It learns
+        // the recorded server's real type when the configuration ends (see deliver).
         ((com.wendify.rewatch.mixin.ClientConfigurationAccessor) listener).rewatch$setConnectionType(ConnectionType.NEOFORGE);
         ((com.wendify.rewatch.mixin.ClientConfigurationAccessor) listener).rewatch$setInitializedConnection(true);
         connection.setupInboundProtocol(ConfigurationProtocols.CLIENTBOUND, listener);
@@ -458,6 +460,20 @@ public final class ReplaySession {
             return;
         } finally {
             buf.release();
+        }
+        if (config) {
+            // The world's packets are read the way the recorded server wrote them. Not told any earlier: NeoForge would
+            // take the replay for a vanilla server and refuse mods with required channels.
+            ConnectionType type = recordedServer.note(packet);
+            if (type != null && connection.getPacketListener() instanceof com.wendify.rewatch.mixin.ClientConfigurationAccessor listener) {
+                listener.rewatch$setConnectionType(type);
+                if (!type.isNeoForge()) {
+                    // A NeoForge server sent its settings, which are in the recording. For any other, NeoForge loads the
+                    // default ones on joining; without them the first ticking entity crashes the game.
+                    net.neoforged.fml.config.ConfigTracker.INSTANCE.loadDefaultServerConfigs();
+                }
+                ReWatch.LOGGER.debug("The recorded server's connection type: {}", type);
+            }
         }
         deliverPacket(packet, quiet);
     }

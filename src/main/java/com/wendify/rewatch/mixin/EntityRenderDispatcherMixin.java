@@ -16,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Actors at the dispatcher: hidden ones are not drawn (nor culled into view), pinned ones are always drawn (their
- * drawn place is not their bounding box) and moved to their pin, and entities that a living-entity renderer does not
- * draw (the Ender Dragon, modded renderers) get their whole-body pose here.
+ * Actors at the dispatcher: hidden ones are not drawn (nor culled into view), ones whose pose takes the body out of its
+ * bounding box (pinned, bigger, moved, tipped over) are always drawn, pinned ones are moved to their pin, and entities
+ * that a living-entity renderer does not draw (the Ender Dragon, modded renderers) get their whole-body pose here.
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class EntityRenderDispatcherMixin {
@@ -33,7 +33,7 @@ public abstract class EntityRenderDispatcherMixin {
         }
         if (ActorDirector.hidden(entity)) {
             cir.setReturnValue(false);
-        } else if (ActorDirector.pinned(entity)) {
+        } else if (ActorDirector.leavesItsBox(entity)) {
             cir.setReturnValue(true);
         }
     }
