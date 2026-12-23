@@ -75,6 +75,7 @@ neoForge {
 
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    modsFolder // see sodiumInModsFolder
 }
 
 dependencies {
@@ -91,13 +92,30 @@ dependencies {
         localRuntime "maven.modrinth:distanthorizons:${dh_version}"
     }
     if (project.hasProperty('sodium') && !project.hasProperty('shaders')) {
-        localRuntime "maven.modrinth:sodium:${sodium_latest_version}"
+        modsFolder "maven.modrinth:sodium:${sodium_latest_version}"
     }
 
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+// Sodium 0.8 is a jar inside a jar. On the classpath only the empty outer one loads: the mod list shows Sodium, but it
+// does nothing. So -Psodium runs it from the mods folder, as players do; a run without -Psodium takes it out again.
+var clientModsFolder = neoForge.runs.named('client').flatMap { it.gameDirectory }.map { it.dir('mods') }
+var sodiumInModsFolder
+if (project.hasProperty('sodium') && !project.hasProperty('shaders')) {
+    sodiumInModsFolder = tasks.register('sodiumInModsFolder', Copy) {
+        from configurations.modsFolder
+        into clientModsFolder
+        rename { 'dev-sodium.jar' }
+    }
+} else {
+    sodiumInModsFolder = tasks.register('sodiumInModsFolder', Delete) {
+        delete clientModsFolder.map { it.file('dev-sodium.jar') }
+    }
+}
+tasks.matching { it.name == 'runClient' }.configureEach { dependsOn sodiumInModsFolder }
 
 test {
     useJUnitPlatform()
