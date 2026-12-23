@@ -35,6 +35,9 @@ public interface FrameSink {
 
     /** Pipes raw frames into FFmpeg, which encodes them. */
     final class Ffmpeg implements FrameSink {
+        private static final int REPLACE_ATTEMPTS = 120;
+        private static final long REPLACE_PAUSE_MS = 250;
+
         private final Path exe;
         private final Process process;
         private final OutputStream in;
@@ -174,7 +177,30 @@ public interface FrameSink {
                 Files.deleteIfExists(withSound);
                 throw new IOException("Interrupted while adding the sound", e);
             }
-            Files.move(withSound, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            replace(withSound, output);
+        }
+
+        /**
+         * Another program (a virus scanner, a video player, a preview in Explorer) may have the new video open for a
+         * moment, and Windows then refuses to replace it: try again for a while before giving up.
+         */
+        private static void replace(Path from, Path to) throws IOException {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    Files.move(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                } catch (java.nio.file.FileSystemException e) {
+                    if (attempt >= REPLACE_ATTEMPTS) {
+                        throw e;
+                    }
+                }
+                try {
+                    Thread.sleep(REPLACE_PAUSE_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while adding the sound", e);
+                }
+            }
         }
 
         @Override
