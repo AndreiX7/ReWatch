@@ -1,6 +1,6 @@
 # ReWatch
 
-Record your Minecraft sessions. Fly a camera through them along a keyframed path, then export the result as a video.
+Record your Minecraft sessions. Fly a camera through them along a keyframed path, pose and add characters, give them voices, then export the result as a video.
 
 ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or newer**. It records what the server sends you, so it works in singleplayer and on any server, with no server-side install.
 
@@ -14,7 +14,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Recordings are crash-safe. A recording cut short by a crash is recovered the next time you open the replay browser.
 
 **Playback**
-- Open the replay browser from the title screen. It shows thumbnails, search, rename and delete.
+- Open the replay browser from the title screen (the ▶ button). It shows thumbnails, search, rename and delete.
 - Play, pause and change speed from 0.05× to 16×.
 - Seek anywhere, also while paused: carts, mobs, text and even smoke are as they were at that moment. Snapshots taken during playback make going back fast.
 - Fly a free camera, tilt it (roll), zoom it (field of view), or watch through any player's or mob's eyes.
@@ -22,38 +22,69 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 
 **Camera editor** (press M)
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
-- Lanes for the camera, lens, shake, grade, speed and markers. Lens, shake and grade lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
+- Lanes for the camera, lens, shake, grade, speed and markers, and for characters and voice lines (below). Most lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
 - Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
 - Smooth curved paths or straight lines, with an "even speed" option for constant camera speed.
 - A **speed track** with its own keys for slow motion, speed ramps and fast-forward.
 - **Look at** a player, mob or spot, and an **orbit** button that circles it.
 - **Zoom in millimetres**, like a real lens (full frame: 14–24 mm wide, 50 mm natural, 85–135 mm close-up), with the field of view beside it, one-click lens buttons and mouse-wheel zoom over the field.
 - **Dolly zoom**: turn on **Keep subject size** on a keyframe and, on the way into it, the zoom follows the camera's distance so the subject (the Look at target, or the focus point) keeps its size while the background stretches or squeezes.
-- **Attach** the camera to anything that moves: a player, mob, minecart, boat or arrow. Pick it from a list of what is nearby (filter by players, mobs, vehicles or projectiles) or click it in the world. **Turn with it** mounts the camera on it (on by default for vehicles and projectiles); off, the camera only moves with it. **Smooth** evens out bobbing and sudden turns, the same in preview and export. If it disappears (an arrow that hits, a mob that dies), the camera stays where it ended. New keyframes stay on the entity of the keyframe before them.
+- **Attach** the camera to anything that moves: a player, mob, minecart, boat or arrow, or a character you added. Pick it from a list of what is nearby (filter by players, mobs, vehicles or projectiles) or click it in the world. **Turn with it** mounts the camera on it (on by default for vehicles and projectiles); off, the camera only moves with it. **Smooth** evens out bobbing and sudden turns, the same in preview and export. If it disappears (an arrow that hits, a mob that dies), the camera stays where it ended. New keyframes stay on the entity of the keyframe before them.
 - Focus and aperture have their own **lens keys**, so focus pulls (from a player to the background, say) blend smoothly, apart from the camera moves.
 - **Camera shake** with its own keys: handheld drift, a walking bob, or an impact jolt that dies away (an explosion, a landing). Strength blends between keys so shake fades in and out, and the same timeline always shakes the same way. By default the camera only turns, so it never goes into walls.
 - **Colour grading** with its own keys: exposure, contrast, saturation, warmth, tint and vignette; shadows, midtones and highlights colour wheels; and .cube LUT files (put them in `rewatch/luts`). Start from a preset look (Cinematic, Warm, Night, Black & white, Vintage, Vivid). Looks blend between keys, LUTs included, and show live while editing (switch that off with the eye button). Videos always have the grade; 360° videos leave out the vignette.
 - The camera path is drawn in the world, coloured by speed, with a camera marker at each keyframe.
 - Several timelines (cameras) per recording, each with its own export range.
 - Time of day and weather can be changed per timeline.
-- Undo and redo, snapping, markers, and right-click menus. Press F1 inside the editor for all shortcuts.
+- Undo and redo, snapping, markers, and right-click menus. Press F1 inside the editor for the main shortcuts.
+
+**Posing players and mobs**
+- Choose **+ lane → Animate an entity...** and pick a player or mob from the list, or click it in the world. It gets its own rows on the timeline. The recording itself is never changed.
+- Twelve ready-made poses: stand, sit, kneel, wave, point, hands up, T-pose, cheer, shrug, and lying on the back, front or side. Mobs without arms and legs like a person's get the standing and lying ones.
+- Bend one part at a time: click it in the world and drag its coloured rings, or use the sliders. You can also turn, lean, tip and raise the whole body.
+- Every change is saved in a pose key at the playhead, made for you. Poses blend from key to key. **No pose** on a key hands the body back to its recorded movement.
+- **Mirror**, **Copy** and **Paste** poses, also from one character to another.
+- **Onion skin** shows the previous pose as a blue ghost and the next one as an orange ghost. Ghosts are never in a video.
+- **Curve** shows one body part over time, with dots and handles to fine-tune it.
+- **Advanced** mode adds exact degrees, easing, size, replacing or adding to the game's own movement, pinning in place and freezing the walk.
+- **Clips** are ready-made motions, added as normal pose keys you can change: flinch, fall flat, knocked back, death fall, kneel, get up, sit, sit down, stand up, wave, point, hands up, nod, shake head, look around, jump, clap, cheer and bow. Some need arms and legs.
+- Once a player or mob has rows, **event marks** show where it was hurt, hit by an arrow, knocked back, fell or died. Click a mark to go there and pick a clip that fits.
+- Hide a recorded player or mob from any moment, and show it again later.
+- The head can turn to look at the camera or at another character on the timeline.
+- The Ender Dragon can be posed too, neck and tail included.
+
+**Added characters** (called puppets on screen)
+- Choose **+ lane → New puppet...** to add a player or a mob that was not in the recording. Common mobs are in the menu; **Other type...** takes any other entity id.
+- Move it with keys on its **Move** lane. It follows a smooth path between them.
+- Its legs move to match its speed: it walks when slow and runs when fast. You can also choose always walk, always run, or none.
+- **Puppet from here** swaps a recorded player or mob for a puppet that looks the same, from that moment on, so you can change what it does.
+- Give a player puppet a skin from a player in the replay, by player name, or from a skin PNG. Set its arm width, name tag and the item in its hand. Mobs can be babies where the game has them.
+- Puppets can be posed, given clips and voices, and followed by the camera, like recorded players and mobs.
+
+**Voices and lip sync**
+- Choose **+ lane → Voice line (sound file)...** to add a sound file to the **Audio** lane. Drag it to move it.
+- WAV and OGG files work as they are. MP3, M4A, AAC, FLAC, Opus, WMA, AIFF, WebM and MP4 need FFmpeg (below).
+- Choose who says it, then press **Lip sync**. ReWatch listens to how loud and how dark the voice is, and makes mouth keys that follow it. It does not recognise words. Sliders adjust the result, and every key can be changed by hand.
+- The mouth is drawn in pixels on the face, in colours taken from the skin. Shapes: closed, half open, open, round, smile. You can also place mouth keys without a sound, or fill in 1, 2 or 4 seconds of talking.
+- Set the volume of each line, and turn on **3D** to hear it from where the speaker is.
 
 **Export** (press X)
 - MP4 through FFmpeg, or a PNG image sequence.
 - Every frame is rendered at an exact moment, however fast or slow the computer is, so motion is even. Each frame waits until the world around the camera has loaded.
-- Presets from 720p to 4K, plus vertical and square. Any size and frame rate.
+- Presets from 720p to 4K, plus vertical, square and 360°. Any size and frame rate.
 - GPU encoders (NVIDIA NVENC, AMD AMF, Intel Quick Sync) are found automatically. x264 and x265 also work.
 - **Motion blur**: 2 to 16 samples per frame, with an adjustable shutter angle.
-- **Sound**: videos get the replay's sounds as the camera hears them. Nearer sounds are louder, and left and right follow the way the camera faces. Slow motion slows sounds down and lowers their pitch; speed-ups raise it. The mix follows the game's volume sliders (blocks, creatures, weather and so on); music is left out. Switch it off with Sound in the export window. Image sequences get a `sound.wav` beside the frames.
+- **Sound**: videos get the replay's sounds as the camera hears them. Nearer sounds are louder, and left and right follow the way the camera faces. Slow motion slows sounds down and lowers their pitch; speed-ups raise it. The mix follows the game's volume sliders (blocks, creatures, weather and so on); music is left out. Voice lines are added at their own volume and always at normal speed. Switch all of it off with Sound in the export window. Image sequences get a `sound.wav` beside the frames.
 - **Depth of field** is rendered with more samples for the video than in the editor.
 - **360° video**: a seamless panorama tagged so YouTube and VR players let viewers look around. It follows the keyframes' position, heading, tilt and roll (zoom, focus and shake do not apply).
-- While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels.
+- **Render queue**: line up several exports of a recording and render them one after another. **Add to queue** adds the current timeline tab and its export range; **Queue** opens the list, where you can rename, reorder and remove jobs or pick another tab. All jobs use the same size, frame rate, quality and encoder. If one fails, the rest still render, and a summary shows how each one went. The list is kept with the recording.
+- While exporting, the window shows the frame being rendered, with progress and time left. Esc cancels; in a queue it also skips the jobs that are left.
 
 ## Installing
 
 1. Install [NeoForge](https://neoforged.net/) for Minecraft 1.21.1.
 2. Put `rewatch-<version>.jar` in your `mods` folder. It belongs on the client only; servers do not need it.
-3. For MP4 export, install FFmpeg (below). PNG export works without it.
+3. For MP4 export, and for voice lines that are not WAV or OGG, install FFmpeg (below). PNG export works without it.
 
 ### FFmpeg
 
@@ -119,8 +150,13 @@ You can change the recording keys and the "Editor closed" keys under Options →
 - Home / End go to the start / end of the export range.
 - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+D copies the selected keyframe to the current time.
 - Ctrl+H turns Hold until next on or off for the selected keyframe.
-- On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on a lane adds a key there. Drag the bar under the timeline to scroll.
+- On the timeline: scroll zooms, Shift+scroll or the middle mouse button pans, and Ctrl+click on a lane adds a key there. Drag the bar under the timeline to scroll. Scroll over the character names to see more rows.
 - F zooms the timeline to fit, and F1 lists the main shortcuts.
+
+**Posing with the mouse:**
+- Click a body part in the world to choose it, then drag one of its coloured rings to turn it. You can also drag the part itself (with Shift: roll it).
+- With a pose key selected, Alt+drag the world to turn the chosen part (with Shift: twist).
+- Double-click a slider to reset it. Hold Shift while dragging a slider for fine changes.
 
 ## Files
 
@@ -129,25 +165,49 @@ All of ReWatch's files live in the `rewatch` folder inside the game folder.
 | Path | What it holds |
 |---|---|
 | `rewatch/recordings/*.rwr` | Recordings, each a zip with the packets, details and a thumbnail |
-| `rewatch/recordings/*.timeline.json` | Your camera timelines for each recording (kept apart so editing never rewrites a recording) |
+| `rewatch/recordings/*.timeline.json` | Your timelines for each recording: cameras, poses, puppets and voice lines (kept apart so editing never rewrites a recording) |
+| `rewatch/recordings/*.timeline.json.bak` | A copy of the timeline as it was, kept the first time you add poses, puppets or voice lines to it |
+| `rewatch/recordings/*.assets/` | The voice lines (`voices`) and skin files (`skins`) you added to a recording |
+| `rewatch/recordings/*.queue.json` | The render queue of a recording |
+| `rewatch/recordings/.trash/` | Recordings you deleted in the replay browser, with their files. Empty it yourself to free the space |
 | `rewatch/exports/` | Exported videos and image sequences |
 | `rewatch/export.json` | The last export settings |
 | `rewatch/luts/*.cube` | LUT files for colour grading (Open LUT folder in the grade key's LUT list) |
 
+Rename or delete recordings in the replay browser: it takes everything that belongs to a recording along. To move or back one up by hand, copy its `.rwr` file together with the files and folder that start with the same name.
+
 The settings in `config/rewatch-client.toml` can also be changed in game under Mods → ReWatch → Config. They cover:
-- auto-record;
+- auto-record, for worlds and for servers;
 - recording chat;
-- camera speed and smoothing;
+- leaving out the time a singleplayer game is paused;
+- the recording indicator;
+- camera speed and smoothing, and whether the camera stops at once;
 - how often playback snapshots are taken;
-- whether the colour grade shows while editing;
+- whether depth of field and the colour grade show while editing;
+- simple or advanced posing controls;
+- the tips shown the first time the editor opens;
 - the FFmpeg path.
 
 ## Known limits
 
+**Recording and playback**
 - Your own block-breaking cracks are not recorded. Recordings made with earlier builds also miss your own footsteps and the other sounds you made yourself.
-- Sounds that were already playing when an export starts (a long looping sound, for example) are not in the video.
 - Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped.
+
+**Characters and voices**
+- The drawn mouth shows only on players and mobs with a player-like body (zombies, skeletons, piglins and so on), and as the jaw of the Ender Dragon. Villagers, golems, animals and other mobs show no mouth, although the buttons are there.
+- The mouth is always drawn at the same place on the face. It cannot be moved to fit a skin.
+- Mobs from mods whose models are not built the way the game builds its own can only be moved as a whole, not bent part by part.
+- Looking at the camera or at a character does nothing for the Ender Dragon.
+- A puppet is there for the whole recording, in the dimension where you added it. It cannot be made to appear or disappear partway.
+- Voice lines always play at normal speed. In slow motion or fast-forward the voice no longer matches the mouth, so keep the speed at 1× while someone talks.
+- A voice line cannot be trimmed or split in ReWatch. Cut the sound file first.
+- **Edits hidden** and **All animation hidden** also apply to exports. The export window and the render queue warn you when one is on.
+
+**Export**
+- Sounds that were already playing when an export starts (a long looping sound, for example) are not in the video.
 - 360° videos with a shader pack: each of the six views is rendered wider than needed and only its middle is used, which hides the pack's edge darkening (vignette) at the seams. Effects that depend on the whole screen, like lens flares and screen-space reflections, can still differ slightly between neighbouring views; turn them off in the pack's settings if a seam shows.
+- The render queue works on the recording that is open. It cannot mix recordings, or use different video settings for each job.
 
 ## Works with other mods
 
