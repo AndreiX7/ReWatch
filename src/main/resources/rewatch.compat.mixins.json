@@ -6,7 +6,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "DistantHorizonsCloudsMixin",
-    "IrisPreviousViewMixin"
+    "IrisPreviousViewMixin",
+    "IrisSolidParticlesMixin",
+    "SolidParticlesMixin"
   ],
   "injectors": {
     "defaultRequire": 0
