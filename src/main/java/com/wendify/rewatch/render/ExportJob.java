@@ -266,6 +266,13 @@ public final class ExportJob {
         session.setPaused(true);
         session.seek(timeMap.startMs());
         mc.options.hideGui = !settings.includeHud || settings.spherical;
+        if (!mc.options.hideGui) {
+            // Only what the recording shows belongs in the video: not ReWatch's own notes ("Saved ..." of the export
+            // before this one) and not chat left from watching. The chat of the moments before the start comes back.
+            mc.gui.getChat().clearMessages(false);
+            mc.getToasts().clear();
+            mc.gui.setOverlayMessage(Component.empty(), false);
+        }
         mc.options.framerateLimit().set(260);
         mc.options.enableVsync().set(false);
         mc.getSoundManager().pause();
@@ -468,13 +475,20 @@ public final class ExportJob {
 
     /** After a frame: whether it showed all the land in view, with nothing found, being built or lit after it. */
     private boolean worldSettled() {
+        return unsettled().isEmpty();
+    }
+
+    /** What the picture still waits for, in words for the log; empty when everything is there. */
+    private String unsettled() {
         // Every part is asked each time: some answer for the time since they were last asked.
         boolean searching = ((PendingLand) ((LevelRendererAccessor) mc.levelRenderer).rewatch$sectionOcclusionGraph()).rewatch$pending();
         SectionRenderDispatcher builder = mc.levelRenderer.getSectionRenderDispatcher();
         boolean building = builder != null && ((PendingLand) builder).rewatch$pending();
         boolean farLand = DistantHorizonsLand.isPending(Util.getMillis());
-        return !searching && !building && !farLand && !SodiumLand.isPending() && mc.levelRenderer.hasRenderedAllSections()
-                && (mc.level == null || mc.level.isLightUpdateQueueEmpty() && !mc.level.getLightEngine().hasLightWork());
+        boolean sodium = SodiumLand.isPending();
+        boolean light = mc.level != null && (!mc.level.isLightUpdateQueueEmpty() || mc.level.getLightEngine().hasLightWork());
+        return (searching ? "search " : "") + (building ? "building " : "") + (farLand ? "far land " : "") + (sodium ? "Sodium " : "")
+                + (mc.levelRenderer.hasRenderedAllSections() ? "" : "waiting sections ") + (light ? "light " : "");
     }
 
     private void frameEnd() {
@@ -558,11 +572,12 @@ public final class ExportJob {
         }
         if (settings.waitForChunks) {
             int before = settle.givenUp();
-            if (settle.hold(worldSettled(), Util.getMillis())) {
+            String waitingFor = unsettled();
+            if (settle.hold(waitingFor.isEmpty(), Util.getMillis())) {
                 return; // render the same moment again once the world has caught up
             }
             if (before == 0 && settle.givenUp() > 0) {
-                ReWatch.LOGGER.warn("Frame {} was taken before all its land was ready: the wait took too long", frameIndex);
+                ReWatch.LOGGER.warn("Frame {} was taken before all its land was ready: the wait took too long (for: {})", frameIndex, waitingFor.trim());
             }
         }
         if (sounds != null && subIndex == 0) {

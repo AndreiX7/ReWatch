@@ -3,6 +3,7 @@ package com.wendify.rewatch.replay;
 import com.mojang.authlib.GameProfile;
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.ReWatchConfig;
+import com.wendify.rewatch.client.Environment;
 import com.wendify.rewatch.format.PacketRecord;
 import com.wendify.rewatch.format.PacketStream;
 import com.wendify.rewatch.compat.DistantHorizonsSupport;
@@ -322,6 +323,7 @@ public final class ReplaySession {
         }
         level.tickRateManager().setTickRate((float) (20.0 * speed));
         level.tickRateManager().setFrozen(paused || menuPauses() || !loaded);
+        camera.applyFlySpeed();
     }
 
     // ------------------------------------------------------------------ ticking
@@ -522,7 +524,8 @@ public final class ReplaySession {
         LocalPlayer player = mc.player;
         Vec3 velocity = player == null ? null : player.getDeltaMovement();
         try {
-            channel.writeInbound(packet);
+            Packet<?> delivered = packet;
+            Environment.withRecorded(() -> channel.writeInbound(delivered));
         } catch (Throwable t) {
             if (decodeErrors++ < 20) {
                 ReWatch.LOGGER.warn("A replayed {} failed: {}", packet.getClass().getSimpleName(), t.toString());
@@ -967,9 +970,11 @@ public final class ReplaySession {
         for (PlayerTeam team : new ArrayList<>(level.getScoreboard().getPlayerTeams())) {
             deliverPacket(ClientboundSetPlayerTeamPacket.createRemovePacket(team), true);
         }
-        if (level.isRaining()) {
-            deliverPacket(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0), true);
-        }
+        // The game's "stop raining" sets the rain to full strength and leaves it to later messages to fade it out, so the
+        // levels are cleared here too. A snapshot taken in the rain brings its own.
+        deliverPacket(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0), true);
+        deliverPacket(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, 0), true);
+        deliverPacket(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, 0), true);
     }
 
     private void maybeSnapshot() {
@@ -979,11 +984,11 @@ public final class ReplaySession {
         }
         if (timeMs - lastSnapshotMs >= interval * 1000.0 && snapshots.latestAtOrBefore(timeMs) != null
                 && timeMs - snapshots.latestAtOrBefore(timeMs).timeMs() >= interval * 1000.0) {
-            lastSnapshotMs = timeMs;
             double at = timeMs;
-            // After this tick's packets are in.
+            // After this tick's packets are in. In fast playback only the last tick of a frame gets here in time.
             mc.tell(() -> {
                 if (Math.abs(timeMs - at) < 1) {
+                    lastSnapshotMs = at;
                     captureSnapshot(false);
                 }
             });
@@ -997,7 +1002,9 @@ public final class ReplaySession {
         }
         try {
             // Puppets are not part of the recording: they come back from the timeline after a restore.
-            List<Packet<?>> content = WorldSnapshot.capture(mc, e -> !com.wendify.rewatch.actor.PuppetIds.isPuppet(e));
+            List<Packet<?>> content = new ArrayList<>();
+            Environment.withRecorded(() -> content.addAll(
+                    WorldSnapshot.capture(mc, e -> !com.wendify.rewatch.actor.PuppetIds.isPuppet(e))));
             long read = recordsRead;
             double at = timeMs;
             // Encoding and compressing happen in the background; chunk data is already copied into the packets.

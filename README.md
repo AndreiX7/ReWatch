@@ -192,7 +192,7 @@ The settings in `config/rewatch-client.toml` can also be changed in game under M
 
 **Recording and playback**
 - Your own block-breaking cracks are not recorded. Recordings made with earlier builds also miss your own footsteps and the other sounds you made yourself.
-- Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped.
+- Recordings from one set of mods play best with the same mods. When the mods differ, the replay browser warns you, and packets it cannot read are skipped. A recording made with a mod that adds its own blocks, items or creatures may not open at all without that mod.
 
 **Characters and voices**
 - The drawn mouth shows only on players and mobs with a player-like body (zombies, skeletons, piglins and so on), and as the jaw of the Ender Dragon. Villagers, golems, animals and other mobs show no mouth, although the buttons are there.

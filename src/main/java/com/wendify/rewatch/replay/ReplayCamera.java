@@ -122,11 +122,14 @@ public final class ReplayCamera {
         applyFlySpeed();
     }
 
-    private void applyFlySpeed() {
-        LocalPlayer player = Minecraft.getInstance().player;
+    void applyFlySpeed() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
         if (player != null) {
             float base = (float) (0.05 * ReWatchConfig.CAMERA_SPEED.get());
-            player.getAbilities().setFlyingSpeed(base * flySpeed);
+            // Fast playback runs more ticks a second, and the camera flies a step in each: shorter steps keep its speed.
+            float faster = mc.level != null && mc.level.tickRateManager().runsNormally() ? (float) Math.max(1, session.speed()) : 1;
+            player.getAbilities().setFlyingSpeed(base * flySpeed / faster);
         }
     }
 

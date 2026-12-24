@@ -17,11 +17,13 @@ import com.wendify.rewatch.timeline.Lens;
 import com.wendify.rewatch.replay.ReplayCamera;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.CameraPose;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.LayoutElement;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -401,6 +403,15 @@ public final class ClientEvents {
             event.setCanceled(true);
             return;
         }
+        // The game gave up on the recorded world before it was there, mostly because a mod is missing. No world was left,
+        // so nothing else ends the replay: it would stay open and take over the next world.
+        ReplaySession failed = ReplaySession.current();
+        if (failed != null && event.getNewScreen() instanceof DisconnectedScreen) {
+            failed.cleanup();
+            event.setNewScreen(new DisconnectedScreen(new ReplayBrowserScreen(new TitleScreen()),
+                    Component.translatable("rewatch.replay.failed"), whyFailed(failed), Component.translatable("rewatch.replay.failed.back")));
+            return;
+        }
         // P is also vanilla's social screen, which means nothing in a replay; there it plays and pauses.
         if (ReplaySession.isActive() && event.getNewScreen() instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
             event.setCanceled(true);
@@ -415,6 +426,16 @@ public final class ClientEvents {
         } else if (event.getNewScreen() instanceof TitleScreen) {
             replayEnded = false;
         }
+    }
+
+    private static Component whyFailed(ReplaySession session) {
+        List<String> differences = ReplayBrowserScreen.modDifferences(session.meta());
+        if (!differences.isEmpty()) {
+            return Component.translatable("rewatch.replay.failed.mods",
+                    String.join(", ", differences.subList(0, Math.min(8, differences.size()))));
+        }
+        var details = session.connection().getDisconnectionDetails();
+        return details == null ? Component.empty() : details.reason();
     }
 
     @SubscribeEvent
