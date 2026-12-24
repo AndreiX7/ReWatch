@@ -117,6 +117,24 @@ public final class PoseBlend {
         return new double[] {lerp(from[0], to[0], u), lerp(from[1], to[1], u), lerp(from[2], to[2], u), yaw};
     }
 
+    /**
+     * How far from its own place a body is drawn: its pin, and the root pose's shift in the body's own frame (feet,
+     * Y up, facing -Z). Returns {x, y, z} in the world.
+     */
+    public static double[] drawnOffset(Frame f, double ownX, double ownY, double ownZ, float ownYaw) {
+        double x = 0, y = 0, z = 0, yaw = ownYaw;
+        if (f.pinned()) {
+            double[] at = pinPlace(f, ownX, ownY, ownZ, ownYaw);
+            x = at[0] - ownX;
+            y = at[1] - ownY;
+            z = at[2] - ownZ;
+            yaw = at[3];
+        }
+        double a = Math.toRadians(180 - yaw), sin = Math.sin(a), cos = Math.cos(a);
+        double rx = f.root().x(), rz = -f.root().z();
+        return new double[] {x + rx * cos + rz * sin, y + f.root().y(), z - rx * sin + rz * cos};
+    }
+
     private static double lerp(double a, double b, double u) {
         return a + (b - a) * u;
     }

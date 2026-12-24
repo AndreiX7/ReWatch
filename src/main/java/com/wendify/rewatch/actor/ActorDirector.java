@@ -13,6 +13,7 @@ import net.minecraft.client.model.EntityModel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -132,6 +133,18 @@ public final class ActorDirector {
     }
 
     // ------------------------------------------------------------------ render hooks
+
+    /** Where to measure the light for an entity: at the place where its pose draws it, not where it was recorded. */
+    public static Vec3 lightProbe(Entity e, float partialTick, Vec3 own) {
+        Resolved r = get(e);
+        if (r == null || r.pose() == null || !r.pose().leavesItsBox()) {
+            return own;
+        }
+        float yaw = e instanceof LivingEntity l ? Mth.rotLerp(partialTick, l.yBodyRotO, l.yBodyRot) : e.getYRot();
+        double[] d = PoseBlend.drawnOffset(r.pose(), Mth.lerp(partialTick, e.xo, e.getX()),
+                Mth.lerp(partialTick, e.yo, e.getY()), Mth.lerp(partialTick, e.zo, e.getZ()), yaw);
+        return own.add(d[0], d[1], d[2]);
+    }
 
     /** Dispatcher, just before the renderer is called: move a pinned entity, and pose non-living renderers. */
     public static void beforeRenderer(Entity e, float partialTick, PoseStack poseStack, boolean livingRenderer) {

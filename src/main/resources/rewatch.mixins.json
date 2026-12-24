@@ -10,6 +10,7 @@
     "CompositeStateAccessor",
     "DragonModelMixin",
     "EntityRenderDispatcherMixin",
+    "EntityRendererMixin",
     "ClientConfigurationAccessor",
     "ClientPlayerSpectatorMixin",
     "ConnectionMixin",
