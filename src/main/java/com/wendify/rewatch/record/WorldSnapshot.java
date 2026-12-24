@@ -157,6 +157,13 @@ public final class WorldSnapshot {
             }
         }
 
+        // Blocks being broken right now, by others: the player's own cracks are never recorded, so nothing would end them.
+        ((com.wendify.rewatch.mixin.LevelRendererAccessor) mc.levelRenderer).rewatch$destroyingBlocks().forEach((breaker, cracks) -> {
+            if (breaker != player.getId()) {
+                out.add(new net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket(breaker, cracks.getPos(), cracks.getProgress()));
+            }
+        });
+
         List<Entity> withPassengers = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
             if (entity == player || entity.isRemoved() || !include.test(entity)) {

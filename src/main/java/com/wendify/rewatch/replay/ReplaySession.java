@@ -114,6 +114,9 @@ public final class ReplaySession {
     private int deliveryDepth;
     private long decodeErrors;
     private long handlingErrors;
+    /** The snapshot of the very start, while it is packed and after. */
+    @Nullable
+    private CompletableFuture<Void> openingSnapshot;
     private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
     /**
      * The replay time each entity's position last came from the recording (when it appeared or the server placed it).
@@ -201,6 +204,7 @@ public final class ReplaySession {
         PacketTap.ignore(connection);
         NetworkRegistry.configureMockConnection(connection);
         mc.setScreen(new ReplayLoadingScreen(this));
+        clearCracks();
         CommonListenerCookie cookie = new CommonListenerCookie(cameraProfile(),
                 mc.getTelemetryManager().createWorldSessionManager(false, null, null),
                 ClientRegistryLayer.createRegistryAccess().compositeAccess(), FeatureFlags.DEFAULT_FLAGS, null, null,
@@ -709,6 +713,11 @@ public final class ReplaySession {
         double from = SeekPlan.rebuildFrom(target);
         if (target < timeMs) {
             SnapshotStore.Snapshot snapshot = snapshots.latestAtOrBefore(from);
+            if (snapshot == null && openingSnapshot != null) {
+                // Just opened: the first snapshot is still being packed in the background.
+                openingSnapshot.join();
+                snapshot = snapshots.latestAtOrBefore(from);
+            }
             if (snapshot == null) {
                 ReWatch.LOGGER.warn("No snapshot before {} ms; cannot seek backwards", (long) from);
                 return;
@@ -752,6 +761,16 @@ public final class ReplaySession {
             ReWatch.LOGGER.debug("Drew {} changed sections again after a jump", changedSections.all().size());
         }
         return terrainStale;
+    }
+
+    /**
+     * The cracks of blocks being broken. The game keeps them apart from the world and only drops them after 20 seconds,
+     * so they would stay through a jump, and pass between a replay and the player's own world.
+     */
+    private void clearCracks() {
+        for (int breaker : ((com.wendify.rewatch.mixin.LevelRendererAccessor) mc.levelRenderer).rewatch$destroyingBlocks().keySet().toIntArray()) {
+            mc.levelRenderer.destroyBlockProgress(breaker, net.minecraft.core.BlockPos.ZERO, -1);
+        }
     }
 
     /** Smoke, sparks and the like from the moment being left. */
@@ -943,6 +962,7 @@ public final class ReplaySession {
         if (level == null) {
             return;
         }
+        clearCracks();
         ClientboundLoginPacket login = null;
         for (Packet<?> p : snapshot) {
             if (p instanceof ClientboundLoginPacket l) {
@@ -1029,7 +1049,15 @@ public final class ReplaySession {
             long read = recordsRead;
             double at = timeMs;
             // Encoding and compressing happen in the background; chunk data is already copied into the packets.
-            CompletableFuture.runAsync(() -> snapshots.add(SnapshotStore.encode(protocol, content, at, read, permanent)));
+            CompletableFuture<Void> packed = CompletableFuture
+                    .runAsync(() -> snapshots.add(SnapshotStore.encode(protocol, content, at, read, permanent)))
+                    .exceptionally(t -> {
+                        ReWatch.LOGGER.warn("Could not keep a replay snapshot", t);
+                        return null;
+                    });
+            if (permanent) {
+                openingSnapshot = packed;
+            }
         } catch (Throwable t) {
             ReWatch.LOGGER.warn("Could not take a replay snapshot", t);
         }
@@ -1063,6 +1091,7 @@ public final class ReplaySession {
             current = null;
         }
         PacketTap.ignore(null);
+        clearCracks();
         camera.reset();
         try {
             packets.close();
