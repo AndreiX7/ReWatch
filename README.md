@@ -269,6 +269,10 @@ Tested with these mods (versions for Minecraft 1.21.1):
 
 Mods that only change what the client draws usually work too. Mods that send their own data from the server replay as recorded, as long as the same mods are installed when you watch.
 
+## Help and reporting problems
+
+Guides are on the [ReWatch website](https://rewatch.wendify.net). Found a problem or have an idea? See [how to report it](https://rewatch.wendify.net/docs/report).
+
 ## Building
 
 Needs JDK 21.
