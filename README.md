@@ -15,6 +15,8 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 
 ## Features
 
+*Most screenshots below were taken with shader packs, which are not included.*
+
 **Recording**
 - Press F6 to start or stop recording at any time, including partway through a session. The world around you is captured at that moment, so the recording starts complete.
 - Auto-record can start on joining a world or a server (off by default).
@@ -23,6 +25,11 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Recordings are crash-safe. A recording cut short by a crash is recovered the next time you open the replay browser.
 
 **Playback**
+
+| ![The replay browser](docs/images/features/replay-browser.jpg)<br>The replay browser | ![Seeking to the moment a firework bursts](docs/images/features/seek.jpg)<br>Seeking to the moment a firework bursts |
+|---|---|
+| ![Depth of field: focus on the hut, with the archer blurred in front](docs/images/features/focus.jpg)<br>Depth of field: focus on the hut, with the archer blurred in front | ![A TNT explosion in slow motion](docs/images/features/slow-motion.jpg)<br>A TNT explosion in slow motion |
+
 - Open the replay browser from the title screen (the ▶ button). It shows thumbnails, search, rename and delete.
 - Play, pause and change speed from 0.05× to 16×.
 - Seek anywhere, also while paused: carts, mobs, text and even smoke are as they were at that moment. Snapshots taken during playback make going back fast.
@@ -30,6 +37,13 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - **Depth of field** like a real lens: set the focus distance and f-stop, click anything to focus on it, keep a player or mob in focus as it moves, or autofocus on the middle of the picture. Zooming in blurs more, as on a real camera. Open the lens panel with the ◎ button.
 
 **Camera editor** (press M)
+
+| ![Camera keyframes and the path between them](docs/images/features/camera-path.jpg)<br>Camera keyframes and the path between them | ![One timeline with lanes for everything](docs/images/features/timeline.jpg)<br>One timeline with lanes for everything |
+|---|---|
+| ![Attaching the camera: pick from a list of what is nearby](docs/images/features/attach.jpg)<br>Attaching the camera: pick from a list of what is nearby | ![A speed key slows this moment down to 0.02×](docs/images/features/speed.jpg)<br>A speed key slows this moment down to 0.02× |
+| ![Before colour grading](docs/images/features/grade-before.jpg)<br>Before colour grading | ![After colour grading](docs/images/features/grade-after.jpg)<br>After colour grading |
+| ![Time of day: noon](docs/images/features/time-as-noon.jpg)<br>Time of day: noon | ![The same moment at sunset](docs/images/features/time-sunset.jpg)<br>The same moment at sunset |
+
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
 - Lanes for the camera, lens, shake, grade, speed and markers, and for characters and voice lines (below). Most lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
 - Easing per keyframe: smooth (flows through), linear, ease in, out and in-out (sine, quad, cubic, expo), back, elastic, bounce, hold (a cut), or a custom curve you shape with two handles.
@@ -48,6 +62,10 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Undo and redo, snapping, markers, and right-click menus. Press F1 inside the editor for the main shortcuts.
 
 **Posing players and mobs**
+
+| ![Choosing a ready-made pose](docs/images/features/posing.jpg)<br>Choosing a ready-made pose | ![Another pose for the same moment](docs/images/features/pose-key.jpg)<br>Another pose for the same moment |
+|---|---|
+
 - Choose **+ lane → Animate an entity...** and pick a player or mob from the list, or click it in the world. It gets its own rows on the timeline. The recording itself is never changed.
 - Twelve ready-made poses: stand, sit, kneel, wave, point, hands up, T-pose, cheer, shrug, and lying on the back, front or side. Mobs without arms and legs like a person's get the standing and lying ones.
 - Bend one part at a time: click it in the world and drag its coloured rings, or use the sliders. You can also turn, lean, tip and raise the whole body.
@@ -63,6 +81,11 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - The Ender Dragon can be posed too, neck and tail included.
 
 **Added characters** (called puppets on screen)
+
+| ![A new player puppet](docs/images/features/new-puppet.jpg)<br>A new player puppet | ![An Ender Dragon added behind it](docs/images/features/new-dragon.jpg)<br>An Ender Dragon added behind it |
+|---|---|
+| ![The recording, and the same shot with added characters](docs/images/features/added-characters.jpg)<br>The recording, and the same shot with added characters |  |
+
 - Choose **+ lane → New puppet...** to add a player or a mob that was not in the recording. Common mobs are in the menu; **Other type...** takes any other entity id.
 - Move it with keys on its **Move** lane. It follows a smooth path between them.
 - Its legs move to match its speed: it walks when slow and runs when fast. You can also choose always walk, always run, or none.
@@ -71,6 +94,9 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Puppets can be posed, given clips and voices, and followed by the camera, like recorded players and mobs.
 
 **Voices and lip sync**
+
+![A voice line, its mouth keys and the Lip sync settings](docs/images/features/lip-sync.jpg)<br>A voice line, its mouth keys and the Lip sync settings
+
 - Choose **+ lane → Voice line (sound file)...** to add a sound file to the **Audio** lane. Drag it to move it.
 - WAV and OGG files work as they are. MP3, M4A, AAC, FLAC, Opus, WMA, AIFF, WebM and MP4 need FFmpeg (below).
 - Choose who says it, then press **Lip sync**. ReWatch listens to how loud and how dark the voice is, and makes mouth keys that follow it. It does not recognise words. Sliders adjust the result, and every key can be changed by hand.
@@ -78,6 +104,10 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Set the volume of each line, and turn on **3D** to hear it from where the speaker is.
 
 **Export** (press X)
+
+| ![The export screen](docs/images/features/export.jpg)<br>The export screen | ![One frame of a 360° video](docs/images/features/video-360.jpg)<br>One frame of a 360° video |
+|---|---|
+
 - MP4 through FFmpeg, or a PNG image sequence.
 - Every frame is rendered at an exact moment, however fast or slow the computer is, so motion is even. Each frame waits until the world around the camera has loaded.
 - Presets from 720p to 4K, plus vertical, square and 360°. Any size and frame rate.
