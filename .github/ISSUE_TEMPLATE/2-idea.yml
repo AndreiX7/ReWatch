@@ -1,0 +1,35 @@
+name: Suggest an idea
+description: A new feature, or something that could work better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please suggest one idea at a time. Not every idea can be built, but every one helps to decide what comes next.
+        **Everything you write or attach here is public.**
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: What are you trying to make, and what is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could ReWatch help?
+      description: Describe your idea. A sketch, or an example from another program, helps too.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you do it now?
+      description: If you found a way around it, tell us.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing ideas and did not find this one.
+          required: true

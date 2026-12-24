@@ -1,0 +1,83 @@
+name: Report a problem
+description: Something in ReWatch does not work, looks wrong or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping to make ReWatch better. Please report one problem at a time, and look at the [known limits](https://github.com/AndreiX7/ReWatch#known-limits) first.
+        **Everything you write or attach here is public.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you see, and what did you expect instead? You can drag screenshots or a short video into this box.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The steps, one per line. If you cannot make it happen again, say so.
+      placeholder: |
+        1. Open a recording
+        2. Press M
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Recording
+        - Watching a replay
+        - Camera editor
+        - Characters, poses or voices
+        - Exporting a video or images
+        - Starting the game or settings
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: rewatch
+    attributes:
+      label: ReWatch version
+      description: In the game under Mods → ReWatch, or in the name of the jar file.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: neoforge
+    attributes:
+      label: Minecraft and NeoForge version
+      placeholder: Minecraft 1.21.1, NeoForge 21.1.251
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      description: Your system and graphics card, if you know them.
+      placeholder: Windows 11, NVIDIA RTX 3060
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods and shader packs
+      description: The name of your modpack, or the mods and shader pack you use. Does it also happen with only ReWatch installed?
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: |
+        Drag the file `logs/latest.log` from your game folder into this box, before you start the game again: each start begins a new one. After a crash, also add the newest file from `crash-reports`.
+        A log can contain your player name, chat, server addresses and folder names. Look through it and remove what you do not want to share.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing reports and did not find this problem.
+          required: true
+        - label: Nothing I wrote or attached is private.
+          required: true
