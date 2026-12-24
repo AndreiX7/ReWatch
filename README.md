@@ -213,7 +213,7 @@ The settings in `config/rewatch-client.toml` can also be changed in game under M
 
 Tested with these mods (versions for Minecraft 1.21.1):
 
-- **Create** 6.0.10: machines, moving contraptions and their animations replay and export. For trains, minecart couplings and elevator floor names, turn on auto-record before you join: in a recording started part-way through a session, trains have no wheels and stand in the wrong place, and couplings and floor names are not right.
+- **Create** 6.0.10: machines, moving contraptions and their animations replay and export. For trains, turn on auto-record before you join: in a recording started part-way through a session, trains have no wheels and stand in the wrong place. Minecart couplings and elevator floor names can be missing in such recordings and after jumps on the timeline.
 - **Distant Horizons** 3.3.3: replays and videos show the distant terrain Distant Horizons built while you played, for worlds you have visited with it. ReWatch copies that terrain into Distant Horizons' replay folder when a replay starts. Its clouds follow the replay's clock, so they stop when the replay is paused and move the same way in every export.
 - **Sodium** 0.8.13: playback, "wait for chunks" and export work.
 - **Iris** 1.8.12 with the Complementary Reimagined r5.10 shader pack: shaders show in replays and in normal and 360° videos.
