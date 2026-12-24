@@ -88,6 +88,7 @@ public final class ExportJob {
     private final PathEvaluator evaluator;
     private final boolean hasPath;
     private final TimeMap timeMap;
+    private final Shutter shutter;
     private final long startMs;
     private final int totalFrames;
     private final Path output;
@@ -174,6 +175,7 @@ public final class ExportJob {
         long[] range = range(timeline, session.durationMs());
         this.startMs = range[0];
         this.timeMap = new TimeMap(timeline, range[0], range[1]);
+        this.shutter = new Shutter(timeMap, timeline.keyframes());
         this.totalFrames = Math.max(1, (int) Math.floor(timeMap.videoDurationMs() / 1000.0 * settings.fps));
         this.output = output;
         this.faces = settings.spherical ? CubeStitcher.FACES : 1;
@@ -379,13 +381,10 @@ public final class ExportJob {
         }
         if (!targetSet) {
             double videoMs = frameIndex * 1000.0 / settings.fps;
-            if (settings.motionBlur > 1) {
-                double frameMs = 1000.0 / settings.fps;
-                double open = frameMs * settings.shutter;
-                videoMs += -open / 2 + (subIndex / faces + 0.5) * open / settings.motionBlur;
-                videoMs = Math.max(0, videoMs);
-            }
-            targetMs = Math.max(baseMs - TICK_MS, timeMap.replayTimeAt(videoMs));
+            double replayMs = settings.motionBlur > 1
+                    ? shutter.sampleAt(videoMs, 1000.0 / settings.fps * settings.shutter, subIndex / faces, settings.motionBlur)
+                    : timeMap.replayTimeAt(videoMs);
+            targetMs = Math.max(baseMs - TICK_MS, replayMs);
             // The frame shows the moment between the last two ticks: tick n-1 ends at base + 50(n-1), tick n at base + 50n.
             int n = Math.max(ticksIssued, (int) Math.floor((targetMs - baseMs) / TICK_MS) + 1);
             ticksNeeded = n;
