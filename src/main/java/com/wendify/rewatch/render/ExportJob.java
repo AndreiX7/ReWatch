@@ -9,6 +9,7 @@ import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.client.editor.EditorScreen;
 import com.wendify.rewatch.client.editor.EditorState;
 import com.wendify.rewatch.client.ui.Theme;
+import com.wendify.rewatch.compat.DistantHorizonsLand;
 import com.wendify.rewatch.compat.SodiumLand;
 import com.wendify.rewatch.mixin.LevelRendererAccessor;
 import com.wendify.rewatch.replay.ReplaySession;
@@ -471,7 +472,8 @@ public final class ExportJob {
         boolean searching = ((PendingLand) ((LevelRendererAccessor) mc.levelRenderer).rewatch$sectionOcclusionGraph()).rewatch$pending();
         SectionRenderDispatcher builder = mc.levelRenderer.getSectionRenderDispatcher();
         boolean building = builder != null && ((PendingLand) builder).rewatch$pending();
-        return !searching && !building && !SodiumLand.isPending() && mc.levelRenderer.hasRenderedAllSections()
+        boolean farLand = DistantHorizonsLand.isPending(Util.getMillis());
+        return !searching && !building && !farLand && !SodiumLand.isPending() && mc.levelRenderer.hasRenderedAllSections()
                 && (mc.level == null || mc.level.isLightUpdateQueueEmpty() && !mc.level.getLightEngine().hasLightWork());
     }
 
@@ -522,6 +524,7 @@ public final class ExportJob {
                     session.setPaused(false);
                     if (settings.waitForChunks) {
                         SodiumLand.finishWithinFrame(true);
+                        DistantHorizonsLand.begin();
                         ReWatch.LOGGER.info("Every picture waits for its land ({})", SodiumLand.isOffered()
                                 ? "Sodium finishes it within the frame" : "drawing again until it is there");
                     }

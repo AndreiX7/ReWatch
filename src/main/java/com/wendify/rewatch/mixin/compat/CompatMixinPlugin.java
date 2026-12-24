@@ -20,7 +20,7 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith(".DistantHorizonsCloudsMixin")) {
+        if (mixinClassName.contains(".DistantHorizons")) {
             return installed("distanthorizons");
         }
         if (mixinClassName.endsWith(".IrisPreviousViewMixin") || mixinClassName.endsWith("SolidParticlesMixin")) {

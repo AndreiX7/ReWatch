@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "DistantHorizonsCloudsMixin",
+    "DistantHorizonsLevelMixin",
+    "DistantHorizonsTreeMixin",
     "IrisPreviousViewMixin",
     "IrisSolidParticlesMixin",
     "SodiumLandMixin",
