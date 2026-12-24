@@ -362,7 +362,8 @@ public final class TimelineJson {
                     v.lipSensitivity = lip.has("sensitivity") ? lip.get("sensitivity").getAsDouble() : 0.5;
                     v.lipOpen = lip.has("open") ? lip.get("open").getAsDouble() : 0.12;
                     v.lipRound = lip.has("round") ? lip.get("round").getAsDouble() : 0.5;
-                    v.lipHoldMs = lip.has("hold") ? lip.get("hold").getAsInt() : 60;
+                    v.lipHoldMs = lip.has("hold") ? lip.get("hold").getAsInt()
+                            : LipSync.Settings.DEFAULT.minHoldMs();
                     v.voiceFilter = !lip.has("filter") || lip.get("filter").getAsBoolean();
                     v.lipSynced = lip.has("synced") && lip.get("synced").getAsBoolean();
                 }

@@ -1799,7 +1799,7 @@ public final class EditorScreen extends Screen {
                 val -> String.format(Locale.ROOT, "%d%%", Math.round(val * 100)), val -> v.lipOpen = val);
         y = lipSlider(v, x, y, w, "rewatch.voice.lip.round", 0, 1, 0.05, v.lipRound, 0.5,
                 val -> String.format(Locale.ROOT, "%d%%", Math.round(val * 100)), val -> v.lipRound = val);
-        y = lipSlider(v, x, y, w, "rewatch.voice.lip.hold", 0, 300, 10, v.lipHoldMs, 60,
+        y = lipSlider(v, x, y, w, "rewatch.voice.lip.hold", 0, 300, 10, v.lipHoldMs, 50,
                 val -> String.format(Locale.ROOT, "%d ms", Math.round(val)), val -> v.lipHoldMs = (int) Math.round(val));
         Toggle filter = new Toggle(x, y, Component.translatable("rewatch.voice.lip.filter"), v.voiceFilter, on -> {
             editor.beginEdit("Voice filter");

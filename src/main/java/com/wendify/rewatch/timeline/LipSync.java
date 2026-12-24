@@ -17,7 +17,8 @@ import java.util.List;
  * <li>Quantised: HALF below {@code openLevel}, else OPEN; ROUND instead of OPEN when the zero-crossing rate stays
  * clearly below the line's median for two windows (dark "oo/oh" vowels). SMILE is never produced.</li>
  * <li>Hold: a shape stays for at least {@code minHoldMs} before the mouth follows the signal again (so blips and short
- * gaps are swallowed); only changes become keys; the last key is always CLOSED.</li>
+ * gaps are swallowed); the shut mouth before the first sound is not held; only changes become keys; the last key is
+ * always CLOSED.</li>
  * </ol>
  * Keys are hold-style: each shape lasts until the next key.
  */
@@ -39,11 +40,11 @@ public final class LipSync {
      * @param releaseMs   smoothing time constant when the level falls
      * @param openLevel   level from which the shape is OPEN instead of HALF
      * @param roundAmount 0..1, how readily low-ZCR sustained vowels become ROUND (0 = never)
-     * @param minHoldMs   shortest time a shape is held
+     * @param minHoldMs   shortest time a shape is held; shapes change on windows, so this rounds up to whole hops
      */
     public record Settings(int windowMs, int hopMs, double sensitivity, double gateOpen, double gateClose,
             double attackMs, double releaseMs, double openLevel, double roundAmount, int minHoldMs) {
-        public static final Settings DEFAULT = new Settings(50, 50, 0.5, 0.12, 0.07, 30, 80, 0.45, 0.5, 60);
+        public static final Settings DEFAULT = new Settings(50, 50, 0.5, 0.12, 0.07, 30, 80, 0.45, 0.5, 50);
 
         public Settings {
             windowMs = Math.max(1, windowMs);
@@ -185,14 +186,16 @@ public final class LipSync {
         long endMs = (long) mono.length * 1000 / sampleRate;
         List<Key> merged = new ArrayList<>();
         MouthShape cur = raw[0];
-        long curStart = 0;
+        // Counted in windows: a hop is not a whole number of ms at every sample rate, and a hold a hair over one hop
+        // must not cost a second one.
+        int hold = Math.max(1, (int) Math.ceil(s.minHoldMs() / hopMs - 0.05));
+        int curStart = cur == MouthShape.CLOSED ? -hold : 0; // the resting mouth may open with the very first sound
         merged.add(new Key(0, cur));
         for (int i = 1; i < n; i++) {
-            long t = timeMs(i, hop, sampleRate);
-            if (raw[i] != cur && t - curStart >= s.minHoldMs()) {
+            if (raw[i] != cur && i - curStart >= hold) {
                 cur = raw[i];
-                curStart = t;
-                merged.add(new Key(t, cur));
+                curStart = i;
+                merged.add(new Key(timeMs(i, hop, sampleRate), cur));
             }
         }
         if (merged.stream().allMatch(k -> k.shape() == MouthShape.CLOSED)) {

@@ -48,7 +48,7 @@ class LipSyncTest {
         float[] buf = buffer(3000);
         tone(buf, 1000, 1000, 220, 0.5);
         List<LipSync.Key> keys = LipSync.analyse(buf, RATE, LipSync.Settings.DEFAULT);
-        assertWellFormed(keys, 60);
+        assertWellFormed(keys, 50);
         assertEquals(new LipSync.Key(0, MouthShape.CLOSED), keys.get(0));
         assertEquals(MouthShape.CLOSED, LipSync.shapeAt(keys, 900));
         assertEquals(MouthShape.OPEN, LipSync.shapeAt(keys, 1500));
@@ -59,6 +59,26 @@ class LipSyncTest {
         assertTrue(closes >= 2000 && closes <= 2300, "closes soon after 2 s: " + keys);
         // Deterministic.
         assertEquals(keys, LipSync.analyse(buf.clone(), RATE, LipSync.Settings.DEFAULT));
+    }
+
+    @Test
+    void mouthFollowsSpeechWithinOneWindow() {
+        // Speech that starts in the second window, at rates where 50 ms is and is not a whole number of samples.
+        for (int rate : new int[] {11025, 16000, 22050, 44100, 48000}) {
+            float[] buf = new float[2 * rate];
+            for (int i = rate / 20; i < rate; i++) {
+                buf[i] = (float) (0.5 * Math.sin(2 * Math.PI * 220 * i / rate));
+            }
+            List<LipSync.Key> keys = LipSync.analyse(buf, rate);
+            assertEquals(MouthShape.CLOSED, keys.get(0).shape(), "rate " + rate);
+            assertTrue(keys.get(1).timeMs() <= 50, "opens with the sound at rate " + rate + ": " + keys);
+            // A 50 ms gap in the speech is seen for 50 ms, not for 100.
+            LipSync.Settings sharp = new LipSync.Settings(50, 50, 0.5, 0.12, 0.07, 0, 0, 0.45, 0, 50);
+            java.util.Arrays.fill(buf, rate / 2, rate / 2 + rate / 20, 0f);
+            List<LipSync.Key> gap = LipSync.analyse(buf, rate, sharp);
+            assertTrue(LipSync.shapeAt(gap, 525) != MouthShape.OPEN, "rate " + rate + ": " + gap);
+            assertEquals(MouthShape.OPEN, LipSync.shapeAt(gap, 575), "rate " + rate + ": " + gap);
+        }
     }
 
     @Test

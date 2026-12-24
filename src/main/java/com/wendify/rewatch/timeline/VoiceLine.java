@@ -26,7 +26,7 @@ public final class VoiceLine {
     public double lipSensitivity = 0.5;
     public double lipOpen = 0.12;
     public double lipRound = 0.5;
-    public int lipHoldMs = 60;
+    public int lipHoldMs = LipSync.Settings.DEFAULT.minHoldMs();
     /** Listen only to the speech band when lip syncing, so music and rumble move the mouth less. */
     public boolean voiceFilter = true;
     /** Lip sync has been run for this line: changing its settings redoes the mouth keys at once. */
