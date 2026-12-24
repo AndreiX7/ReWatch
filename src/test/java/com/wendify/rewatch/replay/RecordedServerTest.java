@@ -9,6 +9,7 @@ import com.mojang.datafixers.util.Pair;
 import com.wendify.rewatch.record.PacketCodec;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.Int2FloatMaps;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
@@ -127,7 +128,7 @@ class RecordedServerTest {
         ProtocolInfo<?> to = protocol(playback);
         List<Packet<?>> read = packets.stream().<Packet<?>>map(p -> decode(to, PacketCodec.encode(from, p))).toList();
         check(potion, read);
-        check(potion, SnapshotStore.encode(to, read, 0, 0, false).decode(to));
+        check(potion, SnapshotStore.encode(to, read, Int2FloatMaps.EMPTY_MAP, 0, 0, false).decode(to));
     }
 
     private static void check(ItemStack potion, List<Packet<?>> packets) {

@@ -65,6 +65,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import it.unimi.dsi.fastutil.ints.Int2FloatMap;
+import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.jetbrains.annotations.Nullable;
 
@@ -938,6 +940,7 @@ public final class ReplaySession {
             }
             deliverPacket(packet, true);
         }
+        turnBodies(snapshot.bodyYaws());
         try {
             packets.close();
             packets = reader.openPackets();
@@ -954,6 +957,33 @@ public final class ReplaySession {
         }
         timeMs = snapshot.timeMs();
         lastSnapshotMs = snapshot.timeMs();
+    }
+
+    /**
+     * The way every player's and mob's body faces. The game works it out from their steps and head turns and never sends
+     * it: an entity that has just been added faces the way it looks, and one standing still would stay like that.
+     */
+    private Int2FloatMap bodyYaws() {
+        Int2FloatMap yaws = new Int2FloatOpenHashMap();
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof LivingEntity living && e != mc.player && !com.wendify.rewatch.actor.PuppetIds.isPuppet(e)) {
+                yaws.put(e.getId(), living.yBodyRot);
+            }
+        }
+        return yaws;
+    }
+
+    /** Turns the bodies back once a snapshot's entities are there, see {@link #bodyYaws}. */
+    private void turnBodies(Int2FloatMap yaws) {
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        for (Int2FloatMap.Entry yaw : yaws.int2FloatEntrySet()) {
+            if (level.getEntity(yaw.getIntKey()) instanceof LivingEntity living) {
+                living.yBodyRot = living.yBodyRotO = yaw.getFloatValue();
+            }
+        }
     }
 
     /** Empties the world (keeping the camera) so a snapshot can be laid down on a clean slate. */
@@ -1046,11 +1076,12 @@ public final class ReplaySession {
             List<Packet<?>> content = new ArrayList<>();
             Environment.withRecorded(() -> content.addAll(
                     WorldSnapshot.capture(mc, e -> !com.wendify.rewatch.actor.PuppetIds.isPuppet(e))));
+            Int2FloatMap bodies = bodyYaws();
             long read = recordsRead;
             double at = timeMs;
             // Encoding and compressing happen in the background; chunk data is already copied into the packets.
             CompletableFuture<Void> packed = CompletableFuture
-                    .runAsync(() -> snapshots.add(SnapshotStore.encode(protocol, content, at, read, permanent)))
+                    .runAsync(() -> snapshots.add(SnapshotStore.encode(protocol, content, bodies, at, read, permanent)))
                     .exceptionally(t -> {
                         ReWatch.LOGGER.warn("Could not keep a replay snapshot", t);
                         return null;

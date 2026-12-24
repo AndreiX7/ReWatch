@@ -3,6 +3,7 @@ package com.wendify.rewatch.replay;
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.record.PacketCodec;
 import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.Int2FloatMap;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -27,7 +28,8 @@ import org.jetbrains.annotations.Nullable;
 final class SnapshotStore {
     private static final int MAX_SNAPSHOTS = 16;
 
-    record Snapshot(double timeMs, long recordsRead, byte[] compressed, boolean permanent) {
+    /** {@code bodyYaws}: the way each player's and mob's body faces, by entity id, which no packet carries. */
+    record Snapshot(double timeMs, long recordsRead, byte[] compressed, Int2FloatMap bodyYaws, boolean permanent) {
         @Nullable
         @SuppressWarnings({"unchecked", "rawtypes"})
         List<Packet<?>> decode(@Nullable ProtocolInfo<?> protocol) {
@@ -59,7 +61,8 @@ final class SnapshotStore {
 
     private final List<Snapshot> snapshots = new ArrayList<>();
 
-    static Snapshot encode(ProtocolInfo<?> protocol, List<Packet<?>> packets, double timeMs, long recordsRead, boolean permanent) {
+    static Snapshot encode(ProtocolInfo<?> protocol, List<Packet<?>> packets, Int2FloatMap bodyYaws, double timeMs,
+            long recordsRead, boolean permanent) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(1 << 20);
         int written = 0;
         try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(bytes, new Deflater(1), 1 << 16))) {
@@ -81,7 +84,7 @@ final class SnapshotStore {
             throw new IllegalStateException(e);
         }
         ReWatch.LOGGER.debug("Replay snapshot at {} ms: {} packets, {} KiB", (long) timeMs, written, bytes.size() / 1024);
-        return new Snapshot(timeMs, recordsRead, bytes.toByteArray(), permanent);
+        return new Snapshot(timeMs, recordsRead, bytes.toByteArray(), bodyYaws, permanent);
     }
 
     synchronized void add(Snapshot snapshot) {
