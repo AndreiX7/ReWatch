@@ -47,6 +47,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.configuration.ConfigurationProtocols;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
@@ -112,6 +113,7 @@ public final class ReplaySession {
     private boolean muted;
     private int deliveryDepth;
     private long decodeErrors;
+    private long handlingErrors;
     private double lastSnapshotMs = Double.NEGATIVE_INFINITY;
     /**
      * The replay time each entity's position last came from the recording (when it appeared or the server placed it).
@@ -271,6 +273,25 @@ public final class ReplaySession {
 
     public Connection connection() {
         return connection;
+    }
+
+    /** Whether a packet that fails can be left out: once the recorded world is there, the replay goes on without it. */
+    public boolean canLeaveOut(Connection from) {
+        return from == connection && loaded && !closing;
+    }
+
+    /** A packet failed while it was handled. */
+    public void leftOut(Packet<?> packet, Throwable error) {
+        if (handlingErrors++ < 20) {
+            String what = packet instanceof ClientboundCustomPayloadPacket custom ? custom.payload().type().id().toString()
+                    : packet.type().id().toString();
+            ReWatch.LOGGER.warn("Left out a recorded message that failed at {} ms: {}", Math.round(timeMs), what, error);
+        }
+    }
+
+    /** How many recorded packets failed while they were handled. */
+    public long handlingErrors() {
+        return handlingErrors;
     }
 
     /** True while the replay is skipping ahead. */

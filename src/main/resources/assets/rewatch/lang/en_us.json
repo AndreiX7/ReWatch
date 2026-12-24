@@ -24,6 +24,7 @@
   "rewatch.toast.cannot_record.no_config": "Join the world again to record it from the start",
   "rewatch.toast.cannot_record.disk": "Could not write the recording file",
   "rewatch.toast.cannot_record.not_ready": "The world is still loading",
+  "rewatch.toast.cannot_record.error": "The game log says why",
   "rewatch.toast.recording_started": "Recording started",
   "rewatch.toast.recording_saved": "Recording saved",
   "rewatch.toast.recording_saved.body": "%s",

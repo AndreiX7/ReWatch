@@ -144,6 +144,16 @@ public final class Recorder {
         if (state != State.STARTING) {
             return;
         }
+        try {
+            writeOpeningNow();
+        } catch (Exception | LinkageError e) {
+            // Left like this it would look like a running recording with nothing in it.
+            ReWatch.LOGGER.error("Could not start recording", e);
+            abort("rewatch.toast.cannot_record.error");
+        }
+    }
+
+    private void writeOpeningNow() {
         ProtocolInfo<?> protocol = connection.getInboundProtocol();
         if (mc.level == null || mc.player == null || protocol == null || protocol.id() != ConnectionProtocol.PLAY) {
             abort();
@@ -178,10 +188,15 @@ public final class Recorder {
     }
 
     private void abort() {
+        abort("rewatch.toast.cannot_record.not_ready");
+    }
+
+    private void abort(String reason) {
         state = State.STOPPED;
         active = null;
-        writer.finish(0, null, null);
-        toast(mc, "rewatch.toast.cannot_record", "rewatch.toast.cannot_record.not_ready");
+        // Nothing was recorded, so no empty recording may show up in the list.
+        writer.finish(0, null, file -> file.toFile().delete());
+        toast(mc, "rewatch.toast.cannot_record", reason);
     }
 
     boolean isFor(Connection connection) {

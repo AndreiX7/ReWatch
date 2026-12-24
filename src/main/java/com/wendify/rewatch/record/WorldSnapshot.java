@@ -67,6 +67,31 @@ public final class WorldSnapshot {
      * client-only puppets, which are re-created from the timeline). Rides and leashes to a left-out entity go too.
      */
     public static List<Packet<?>> capture(Minecraft mc, java.util.function.Predicate<Entity> include) {
+        capturing = Thread.currentThread();
+        try {
+            return captureWorld(mc, include);
+        } finally {
+            capturing = null;
+        }
+    }
+
+    /** The thread a snapshot is being taken on: the server of a singleplayer world builds the same packets on its own. */
+    private static volatile Thread capturing;
+    /** Kinds of things already reported as left out, so that a snapshot every few seconds does not fill the log. */
+    private static final Set<Object> REPORTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public static boolean isCapturing() {
+        return Thread.currentThread() == capturing;
+    }
+
+    /** Something (mostly another mod's) failed when asked for its data; the snapshot goes on without that data. */
+    public static void leftOut(Object type, Object where, Throwable error) {
+        if (REPORTED.add(type)) {
+            com.wendify.rewatch.ReWatch.LOGGER.warn("Snapshot: left out the data of {} at {}, which could not be read", type, where, error);
+        }
+    }
+
+    private static List<Packet<?>> captureWorld(Minecraft mc, java.util.function.Predicate<Entity> include) {
         ClientLevel level = mc.level;
         LocalPlayer player = mc.player;
         ClientPacketListener connection = mc.getConnection();
@@ -137,12 +162,19 @@ public final class WorldSnapshot {
             if (entity == player || entity.isRemoved() || !include.test(entity)) {
                 continue;
             }
-            out.add(addEntity(entity));
-            Packet<?> spawnData = complexSpawnData(entity);
-            if (spawnData != null) {
-                out.add(spawnData);
+            try {
+                List<Packet<?>> packets = new ArrayList<>();
+                packets.add(addEntity(entity));
+                Packet<?> spawnData = complexSpawnData(entity);
+                if (spawnData != null) {
+                    packets.add(spawnData);
+                }
+                packets.addAll(entityState(entity));
+                out.addAll(packets);
+            } catch (Exception | LinkageError e) {
+                leftOut(entity.getType(), entity.blockPosition(), e);
+                continue;
             }
-            out.addAll(entityState(entity));
             if (entity.getPassengers().stream().anyMatch(include)) {
                 withPassengers.add(entity);
             }
