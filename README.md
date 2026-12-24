@@ -18,6 +18,10 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 *Most screenshots below were taken with shader packs, which are not included.*
 
 **Recording**
+
+| ![Recording: the time is shown in the corner](docs/images/features/recording.jpg)<br>Recording: the time is shown in the corner | ![F7 drops a marker](docs/images/features/marker.jpg)<br>F7 drops a marker |
+|---|---|
+
 - Press F6 to start or stop recording at any time, including partway through a session. The world around you is captured at that moment, so the recording starts complete.
 - Auto-record can start on joining a world or a server (off by default).
 - Press F7 to drop a marker; markers show on the timeline later.
@@ -43,6 +47,9 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 | ![Attaching the camera: pick from a list of what is nearby](docs/images/features/attach.jpg)<br>Attaching the camera: pick from a list of what is nearby | ![A speed key slows this moment down to 0.02×](docs/images/features/speed.jpg)<br>A speed key slows this moment down to 0.02× |
 | ![Before colour grading](docs/images/features/grade-before.jpg)<br>Before colour grading | ![After colour grading](docs/images/features/grade-after.jpg)<br>After colour grading |
 | ![Time of day: noon](docs/images/features/time-as-noon.jpg)<br>Time of day: noon | ![The same moment at sunset](docs/images/features/time-sunset.jpg)<br>The same moment at sunset |
+| ![Dolly zoom, start: the camera is close, with a wide lens](docs/images/features/dolly-near.jpg)<br>Dolly zoom, start: the camera is close, with a wide lens | ![Dolly zoom, end: the camera is far away, and the subject keeps its size](docs/images/features/dolly-far.jpg)<br>Dolly zoom, end: the camera is far away, and the subject keeps its size |
+| ![The camera key behind it, with Keep subject size on](docs/images/features/dolly-key.jpg)<br>The camera key behind it, with Keep subject size on | ![A lens key: focus distance and f-stop](docs/images/features/lens-key.jpg)<br>A lens key: focus distance and f-stop |
+| ![A shake key: an impact as the dragon lands](docs/images/features/shake-key.jpg)<br>A shake key: an impact as the dragon lands | ![A grade key: basic settings, colour wheels and LUT](docs/images/features/grade-key.jpg)<br>A grade key: basic settings, colour wheels and LUT |
 
 - One timeline holds everything. Camera keyframes sit on the replay's own time, so there are no separate time keyframes to line up.
 - Lanes for the camera, lens, shake, grade, speed and markers, and for characters and voice lines (below). Most lanes appear once used, or add one with **+ lane**. The shape of each key shows its easing (round: smooth, square: hold, diamond: the rest), and each lane draws what it does: focus distance, shake strength, speed.
@@ -64,6 +71,8 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 **Posing players and mobs**
 
 | ![Choosing a ready-made pose](docs/images/features/posing.jpg)<br>Choosing a ready-made pose | ![Another pose for the same moment](docs/images/features/pose-key.jpg)<br>Another pose for the same moment |
+| ![Coloured rings turn the chosen body part](docs/images/features/rings.jpg)<br>Coloured rings turn the chosen body part | ![Onion skin: the previous pose in blue, the next one in orange](docs/images/features/onion-skin.jpg)<br>Onion skin: the previous pose in blue, the next one in orange |
+| ![The curve of one body part over time](docs/images/features/curve.jpg)<br>The curve of one body part over time | ![Event marks show where each zombie was hit; the purple flags are markers](docs/images/features/event-marks.jpg)<br>Event marks show where each zombie was hit; the purple flags are markers |
 |---|---|
 
 - Choose **+ lane → Animate an entity...** and pick a player or mob from the list, or click it in the world. It gets its own rows on the timeline. The recording itself is never changed.
@@ -105,8 +114,9 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 
 **Export** (press X)
 
-| ![The export screen](docs/images/features/export.jpg)<br>The export screen | ![One frame of a 360° video](docs/images/features/video-360.jpg)<br>One frame of a 360° video |
+| ![The export screen](docs/images/features/export.jpg)<br>The export screen | ![The render queue: several cameras, one after another](docs/images/features/render-queue.jpg)<br>The render queue: several cameras, one after another |
 |---|---|
+| ![One frame of a 360° video](docs/images/features/video-360.jpg)<br>One frame of a 360° video | |
 
 - MP4 through FFmpeg, or a PNG image sequence.
 - Every frame is rendered at an exact moment, however fast or slow the computer is, so motion is even. Each frame waits until the world around the camera has loaded.
