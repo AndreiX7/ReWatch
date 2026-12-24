@@ -1,8 +1,17 @@
 # ReWatch
 
+![ReWatch: Play first, film later.](docs/images/banner.jpg)
+
 Record your Minecraft sessions. Fly a camera through them along a keyframed path, pose and add characters, give them voices, then export the result as a video.
 
 ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or newer**. It records what the server sends you, so it works in singleplayer and on any server, with no server-side install.
+
+| ![A player sneaks past a Warden in the dark](docs/images/warden.jpg) | ![A player with a trident in front of an exploding ship](docs/images/ship-explosion.jpg) |
+|---|---|
+| ![A player leaps above the Ender Dragon](docs/images/dragon-leap.jpg) | ![A player runs from piglins with stolen gold](docs/images/gold-heist.jpg) |
+| ![A player jumps ahead of an explosion between walls of TNT](docs/images/tnt-tunnel.jpg) | ![A player leaps over a crowd of zombies at sunset](docs/images/sunset-leap.jpg) |
+
+*Scenes recorded and filmed with ReWatch, using the Photon shader pack and, in some of them, Distant Horizons. Neither is included.*
 
 ## Features
 
