@@ -18,14 +18,24 @@ import org.lwjgl.opengl.GL11;
  * Mouth colours taken from the entity's own skin, so a skeleton gets grey lips and a player's mouth matches their
  * skin. The face is read once per texture and remembered: lips are the skin's own painted mouth colour when it has
  * one, otherwise a darker shade of the face; the inside is darker still; teeth are off-white tinted toward the
- * face's lightest colour.
+ * face's lightest colour. A painted mouth would stick out behind a thinner drawn one (a shut mouth then looks like a
+ * smile), so its pixels are found here as well, with the skin colour beside them to cover it.
  */
 public final class MouthColors {
-    /** ARGB colours for one skin. */
-    public record Palette(int lip, int inside, int teeth) {
+    /** The face rows a painted mouth is looked for in: the drawn mouth's own place. */
+    public static final int COVER_TOP = 6, COVER_ROWS = 2;
+    private static final int[][] NO_COVER = new int[COVER_ROWS][8];
+
+    /**
+     * ARGB colours for one skin.
+     *
+     * @param cover     per pixel of face rows 6 and 7, the skin colour to paint over the skin's own mouth (0: leave it)
+     * @param coverSeen the same for the face as it is seen, hat layer included (for a mouth drawn over the hat)
+     */
+    public record Palette(int lip, int inside, int teeth, int[][] cover, int[][] coverSeen) {
     }
 
-    public static final Palette FALLBACK = new Palette(0xFF3A2A26, 0xFF140C0B, 0xFFECE8DC);
+    public static final Palette FALLBACK = new Palette(0xFF3A2A26, 0xFF140C0B, 0xFFECE8DC, NO_COVER, NO_COVER);
     private static final Map<ResourceLocation, Palette> CACHE = new HashMap<>();
 
     private MouthColors() {
@@ -116,12 +126,13 @@ public final class MouthColors {
         if (img.height() < 16 * scale) {
             return FALLBACK;
         }
-        int[][] face = new int[8][8];
+        int[][] face = new int[8][8], bare = new int[8][8];
         for (int y = 0; y < 8; y++) {
             for (int x = 0; x < 8; x++) {
                 int base = sample(img, 8 + x, 8 + y, scale);
                 int hat = img.width() >= 48 * scale ? sample(img, 40 + x, 8 + y, scale) : 0;
                 face[y][x] = alpha(hat) >= 128 ? hat : base;
+                bare[y][x] = base;
             }
         }
         // Face colour: the most common colour of the lower face (rows 5-7, plus row 3 for faces with a big mouth).
@@ -176,7 +187,92 @@ public final class MouthColors {
             }
         }
         int teeth = mix(0xFFECE8DC, lightest, 0.4);
-        return new Palette(lip, inside, teeth);
+        return new Palette(lip, inside, teeth, cover(bare), cover(face));
+    }
+
+    /** Lips against the skin around them: darker, or clearly redder. */
+    private static boolean isLip(int c, int around) {
+        int redder = (red(c) - green(c)) - (red(around) - green(around));
+        return distance(c, around) > 24 && (luminance(c) < luminance(around) * 0.86
+                || redder > 24 && luminance(c) < luminance(around) * 1.02);
+    }
+
+    /** The skin around the mouth: the middle one, by brightness, of the pixels beside and below its usual place. */
+    private static int around(int[][] face) {
+        int[] c = java.util.stream.IntStream.of(face[6][1], face[6][2], face[6][5], face[6][6], face[7][2], face[7][3],
+                face[7][4], face[7][5]).filter(v -> alpha(v) >= 128).boxed()
+                .sorted(java.util.Comparator.comparingDouble(MouthColors::luminance)).mapToInt(v -> v).toArray();
+        return c.length == 0 ? 0 : c[c.length / 2];
+    }
+
+    /**
+     * The painted mouth in face rows 6 and 7 and what to paint over it. A mouth is a small dark patch in the middle:
+     * at least two pixels, at most one row of six or four pixels over two uneven rows, clear of the sides of the face
+     * and not running up at its ends. Anything else is a beard, a mask or a shadow and stays. Each pixel gets the
+     * colour of the nearest skin in its own row.
+     */
+    static int[][] cover(int[][] face) {
+        int skin = around(face);
+        boolean[][] dark = new boolean[COVER_ROWS][8];
+        for (int y = 0; y < COVER_ROWS; y++) {
+            for (int x = 0; x < 8; x++) {
+                int c = face[COVER_TOP + y][x];
+                dark[y][x] = alpha(c) >= 128 && isLip(c, skin);
+            }
+        }
+        int[][] out = new int[COVER_ROWS][8];
+        boolean[][] seen = new boolean[COVER_ROWS][8];
+        for (int y = 0; y < COVER_ROWS; y++) {
+            for (int x = 0; x < 8; x++) {
+                if (!dark[y][x] || seen[y][x]) {
+                    continue;
+                }
+                java.util.List<int[]> patch = new java.util.ArrayList<>();
+                grow(dark, seen, x, y, patch);
+                int minX = 7, maxX = 0;
+                int[] inRow = new int[COVER_ROWS];
+                for (int[] p : patch) {
+                    minX = Math.min(minX, p[0]);
+                    maxX = Math.max(maxX, p[0]);
+                    inRow[p[1]]++;
+                }
+                boolean mouth = patch.size() >= 2 && patch.size() <= (inRow[0] == 0 || inRow[1] == 0 ? 6 : 4)
+                        && minX >= 1 && maxX <= 6 && inRow[0] != inRow[1] && minX <= 4 && maxX >= 3
+                        && !(isLip(face[COVER_TOP - 1][minX], skin) && isLip(face[COVER_TOP - 1][maxX], skin)
+                                && maxX - minX > 2);
+                if (!mouth) {
+                    continue;
+                }
+                for (int[] p : patch) {
+                    out[p[1]][p[0]] = beside(face[COVER_TOP + p[1]], dark[p[1]], p[0], skin);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void grow(boolean[][] dark, boolean[][] seen, int x, int y, java.util.List<int[]> patch) {
+        if (x < 0 || x > 7 || y < 0 || y >= COVER_ROWS || !dark[y][x] || seen[y][x]) {
+            return;
+        }
+        seen[y][x] = true;
+        patch.add(new int[] {x, y});
+        grow(dark, seen, x - 1, y, patch);
+        grow(dark, seen, x + 1, y, patch);
+        grow(dark, seen, x, y - 1, patch);
+        grow(dark, seen, x, y + 1, patch);
+    }
+
+    /** The nearest pixel of the row that is not dark, left and right mixed when both are equally near. */
+    private static int beside(int[] row, boolean[] dark, int x, int skin) {
+        for (int d = 1; d < 8; d++) {
+            int l = x - d >= 0 && !dark[x - d] && alpha(row[x - d]) >= 128 ? row[x - d] : 0;
+            int r = x + d < 8 && !dark[x + d] && alpha(row[x + d]) >= 128 ? row[x + d] : 0;
+            if (l != 0 || r != 0) {
+                return 0xFF000000 | (l == 0 ? r : r == 0 ? l : mix(l, r, 0.5));
+            }
+        }
+        return skin;
     }
 
     private static int sample(Pixels img, int u, int v, int scale) {

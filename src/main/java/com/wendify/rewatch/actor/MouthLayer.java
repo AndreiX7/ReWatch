@@ -71,6 +71,20 @@ public final class MouthLayer<T extends LivingEntity, M extends HumanoidModel<T>
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(WHITE));
         int overlay = LivingEntityRenderer.getOverlayCoords(entity, 0f);
         MouthColors.Palette colors = MouthColors.of(getTextureLocation(entity));
+        // The skin's own painted mouth, where the drawn one leaves it open: covered in the same plane, never under it.
+        int[][] cover = overHat ? colors.coverSeen() : colors.cover();
+        int per = half ? 2 : 1;
+        for (int r = 0; r < cover.length * per; r++) {
+            for (int c = 0; c < 8 * per; c++) {
+                int color = cover[r / per][c / per];
+                int col = c - 2 * per;
+                if (color == 0 || r < rows.length && col >= 0 && col < rows[r].length() && rows[r].charAt(col) != '.') {
+                    continue;
+                }
+                float x0 = (-4f + c * cell) / 16f, y0 = (top + r * cell) / 16f;
+                quad(vc, pose, x0, y0, x0 + cell / 16f, y0 + cell / 16f, z / 16f, color, packedLight, overlay);
+            }
+        }
         for (int r = 0; r < rows.length; r++) {
             String row = rows[r];
             for (int c = 0; c < row.length(); c++) {

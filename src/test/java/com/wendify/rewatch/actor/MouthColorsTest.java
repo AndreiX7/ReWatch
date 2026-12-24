@@ -55,6 +55,59 @@ class MouthColorsTest {
         assertTrue(Math.abs(r - b) < 20, "stays neutral for a neutral face");
     }
 
+    /** A face of one colour with dark pixels at the given {x, row} places. */
+    private static int[][] coverOf(int[]... dark) {
+        int[][] face = new int[8][8];
+        for (int[] row : face) {
+            java.util.Arrays.fill(row, 0xFFE0B090);
+        }
+        for (int[] p : dark) {
+            face[p[1]][p[0]] = 0xFF803838;
+        }
+        return MouthColors.cover(face);
+    }
+
+    private static int covered(int[][] cover) {
+        int n = 0;
+        for (int[] row : cover) {
+            for (int c : row) {
+                n += c != 0 ? 1 : 0;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    void paintedMouthIsCoveredWithTheSkinBesideIt() {
+        int[][] cover = coverOf(new int[] {3, 6}, new int[] {4, 6});
+        assertEquals(2, covered(cover));
+        assertEquals(0xFFE0B090, cover[0][3]);
+        assertEquals(0xFFE0B090, cover[0][4]);
+        assertEquals(4, covered(coverOf(new int[] {2, 6}, new int[] {5, 6}, new int[] {3, 6}, new int[] {4, 6})));
+    }
+
+    @Test
+    void beardsAndShadowsStay() {
+        // A goatee: two full rows of four.
+        assertEquals(0, covered(coverOf(new int[] {2, 6}, new int[] {3, 6}, new int[] {4, 6}, new int[] {5, 6},
+                new int[] {2, 7}, new int[] {3, 7}, new int[] {4, 7}, new int[] {5, 7})));
+        // A shadow along the whole chin.
+        int[][] chin = new int[8][];
+        for (int x = 0; x < 8; x++) {
+            chin[x] = new int[] {x, 7};
+        }
+        assertEquals(0, covered(coverOf(chin)));
+        // A small beard round the mouth: a row of four and two below.
+        assertEquals(0, covered(coverOf(new int[] {2, 6}, new int[] {3, 6}, new int[] {4, 6}, new int[] {5, 6},
+                new int[] {3, 7}, new int[] {4, 7})));
+        // The lower edge of a frame that runs up on both sides.
+        assertEquals(0, covered(coverOf(new int[] {1, 5}, new int[] {6, 5}, new int[] {1, 6}, new int[] {2, 6},
+                new int[] {3, 6}, new int[] {4, 6}, new int[] {5, 6}, new int[] {6, 6})));
+        // A single dark pixel (a mole), and a patch at the side.
+        assertEquals(0, covered(coverOf(new int[] {3, 6})));
+        assertEquals(0, covered(coverOf(new int[] {0, 6}, new int[] {1, 6})));
+    }
+
     @Test
     void transparentFaceFallsBack() {
         assertEquals(MouthColors.FALLBACK, MouthColors.fromImage(skin(0, 0, 0)));

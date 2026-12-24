@@ -65,7 +65,7 @@ ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or 
 - Choose **+ lane → Voice line (sound file)...** to add a sound file to the **Audio** lane. Drag it to move it.
 - WAV and OGG files work as they are. MP3, M4A, AAC, FLAC, Opus, WMA, AIFF, WebM and MP4 need FFmpeg (below).
 - Choose who says it, then press **Lip sync**. ReWatch listens to how loud and how dark the voice is, and makes mouth keys that follow it. It does not recognise words. Sliders adjust the result, and every key can be changed by hand.
-- The mouth is drawn in pixels on the face, in colours taken from the skin. Shapes: closed, half open, open, round, smile. You can also place mouth keys without a sound, or fill in 1, 2 or 4 seconds of talking.
+- The mouth is drawn in pixels on the face, in colours taken from the skin. A small mouth painted on the skin itself is covered while the drawn one shows; beards stay. Shapes: closed, half open, open, round, smile. You can also place mouth keys without a sound, or fill in 1, 2 or 4 seconds of talking.
 - Set the volume of each line, and turn on **3D** to hear it from where the speaker is.
 
 **Export** (press X)
