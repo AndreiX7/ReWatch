@@ -232,6 +232,6 @@ Needs JDK 21.
 ./gradlew runClient -Pcreate -Pdh -Psodium   # with other mods for compatibility testing (-Pshaders: Iris)
 ```
 
-## Licence
+## License
 
-ReWatch is released under the [MIT licence](LICENSE). It contains no code from other replay mods. FFmpeg is a separate program under its own licence, which ReWatch runs but does not include.
+ReWatch is released under the [MIT license](LICENSE). It contains no code from other replay mods. FFmpeg is a separate program under its own license, which ReWatch runs but does not include.

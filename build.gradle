@@ -142,7 +142,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
 
-// Ship the licence in every jar under a mod-specific name to avoid clashes.
+// Ship the license in every jar under a mod-specific name to avoid clashes.
 var licenseName = "LICENSE_${mod_id}"
 tasks.withType(Jar).configureEach {
     from('LICENSE') { rename { licenseName } }
