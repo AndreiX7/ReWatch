@@ -22,7 +22,7 @@ public abstract class CreateTrainWheelsMixin {
     private void rewatch$beforeNewGoal(@Coerce Entity entity, @Coerce Object carriage, CallbackInfo ci) {
         if (ReplaySession.current() != null) {
             CreateWheels.keepOnTrack(carriage, this);
-            CreateTrainPace.beforeNewGoal(this);
+            CreateTrainPace.beforeNewGoal(carriage, this);
         }
     }
 
@@ -30,7 +30,7 @@ public abstract class CreateTrainWheelsMixin {
     private void rewatch$afterNewGoal(@Coerce Entity entity, @Coerce Object carriage, CallbackInfo ci) {
         ReplaySession replay = ReplaySession.current();
         if (replay != null) {
-            CreateTrainPace.afterNewGoal(carriage, this, entity.getType().updateInterval(), replay.serverClock(), replay.deliveringMs());
+            CreateTrainPace.afterNewGoal(entity, carriage, this, entity.getType().updateInterval(), replay.serverClock(), replay.deliveringMs());
         }
     }
 
@@ -39,7 +39,7 @@ public abstract class CreateTrainWheelsMixin {
         ReplaySession replay = ReplaySession.current();
         if (replay != null) {
             CreateWheels.keepOnTrack(carriage, this);
-            CreateTrainPace.beforeRolling(carriage, this, part, replay.serverClock(), replay.timeMs());
+            CreateTrainPace.beforeRolling(entity, this, part, replay.serverClock(), replay.playedMs());
         }
     }
 }

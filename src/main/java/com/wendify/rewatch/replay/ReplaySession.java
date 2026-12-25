@@ -257,6 +257,11 @@ public final class ReplaySession {
         return Double.isNaN(seekTarget) ? timeMs : seekTarget;
     }
 
+    /** The replay time the world is at. During a seek that is not {@link #timeMs}, which tells where it is going. */
+    public double playedMs() {
+        return timeMs;
+    }
+
     public boolean isLoaded() {
         return loaded;
     }
