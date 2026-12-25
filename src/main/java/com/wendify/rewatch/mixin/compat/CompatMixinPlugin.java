@@ -26,6 +26,9 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".IrisPreviousViewMixin") || mixinClassName.endsWith("SolidParticlesMixin")) {
             return installed("iris");
         }
+        if (mixinClassName.endsWith(".CreateTrackSplitMixin")) {
+            return installed("create");
+        }
         if (mixinClassName.endsWith(".SodiumLandMixin")) {
             return installed("sodium");
         }

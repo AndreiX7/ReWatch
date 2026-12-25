@@ -24,6 +24,7 @@
     "LevelWeatherAccessor",
     "LivingEntityRendererMixin",
     "ModelPartAccessor",
+    "ModMessageOrderMixin",
     "ModelPartMixin",
     "LocalPlayerSoundMixin",
     "MinecraftBlitMixin",

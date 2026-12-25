@@ -4,9 +4,10 @@ import com.mojang.authlib.GameProfile;
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.Environment;
+import com.wendify.rewatch.compat.CreateRails;
+import com.wendify.rewatch.compat.DistantHorizonsSupport;
 import com.wendify.rewatch.format.PacketRecord;
 import com.wendify.rewatch.format.PacketStream;
-import com.wendify.rewatch.compat.DistantHorizonsSupport;
 import com.wendify.rewatch.format.RecordingMeta;
 import com.wendify.rewatch.format.RecordingReader;
 import com.wendify.rewatch.record.PacketCodec;
@@ -96,6 +97,8 @@ public final class ReplaySession {
     private final Connection connection;
     private final EmbeddedChannel channel;
     private final SnapshotStore snapshots = new SnapshotStore();
+    private final RailHistory rails = new RailHistory();
+    private boolean handingOverModMessage;
     private final ReplayCamera camera;
     private PacketStream.Reader packets;
     @Nullable
@@ -310,6 +313,11 @@ public final class ReplaySession {
         return current != null && current.muted;
     }
 
+    /** True while a recorded message of a mod is being handled. */
+    public static boolean isHandingOverModMessage() {
+        return current != null && current.handingOverModMessage;
+    }
+
     public void setPaused(boolean paused) {
         this.paused = paused;
         applyTickRate();
@@ -454,7 +462,9 @@ public final class ReplaySession {
                 lookahead = null;
                 recordsRead++;
                 deliveringMs = record.timeMs();
-                deliver(record, quiet);
+                if (CreateRails.changedBy(deliver(record, quiet))) {
+                    rails.note(recordsRead, record);
+                }
                 if (closing) {
                     break;
                 }
@@ -467,16 +477,18 @@ public final class ReplaySession {
         }
     }
 
-    private void deliver(PacketRecord record, boolean quiet) {
+    /** @return the packet as it was recorded, or null if it could not be read */
+    @Nullable
+    private Packet<?> deliver(PacketRecord record, boolean quiet) {
         ProtocolInfo<?> protocol = connection.getInboundProtocol();
         if (protocol == null) {
-            return;
+            return null;
         }
         boolean config = protocol.id() == ConnectionProtocol.CONFIGURATION;
         if ((record.phase() == PacketRecord.PHASE_CONFIGURATION) != config) {
             // The stream and the connection disagree about the phase (a damaged file): skip until they agree again.
             decodeErrors++;
-            return;
+            return null;
         }
         Packet<?> packet;
         ByteBuf buf = Unpooled.wrappedBuffer(record.data());
@@ -486,7 +498,7 @@ public final class ReplaySession {
             if (decodeErrors++ < 20) {
                 ReWatch.LOGGER.warn("Skipping a packet that could not be read: {}", t.toString());
             }
-            return;
+            return null;
         } finally {
             buf.release();
         }
@@ -505,6 +517,7 @@ public final class ReplaySession {
             }
         }
         deliverPacket(packet, quiet);
+        return packet;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -552,12 +565,14 @@ public final class ReplaySession {
         Vec3 velocity = player == null ? null : player.getDeltaMovement();
         try {
             Packet<?> delivered = packet;
+            handingOverModMessage = packet instanceof ClientboundCustomPayloadPacket;
             Environment.withRecorded(() -> channel.writeInbound(delivered));
         } catch (Throwable t) {
             if (decodeErrors++ < 20) {
                 ReWatch.LOGGER.warn("A replayed {} failed: {}", packet.getClass().getSimpleName(), t.toString());
             }
         }
+        handingOverModMessage = false;
         notePlaced(packet);
         if (heldBack != null && !heldBack.isRemoved()) {
             heldBack.setDeltaMovement(arrowSpeeds.get(heldBack.getId()));
@@ -934,6 +949,12 @@ public final class ReplaySession {
         clearWorld(content);
         placedAt.clear();
         deliveringMs = snapshot.timeMs();
+        if (!rails.isEmpty()) {
+            CreateRails.clear();
+            for (PacketRecord record : rails.upTo(snapshot.recordsRead())) {
+                deliver(record, true);
+            }
+        }
         for (Packet<?> packet : content) {
             if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundPlayerPositionPacket) {
                 continue;

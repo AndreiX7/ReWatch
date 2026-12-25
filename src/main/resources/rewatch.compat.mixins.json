@@ -5,6 +5,7 @@
   "plugin": "com.wendify.rewatch.mixin.compat.CompatMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "CreateTrackSplitMixin",
     "DistantHorizonsCloudsMixin",
     "DistantHorizonsLevelMixin",
     "DistantHorizonsTreeMixin",
