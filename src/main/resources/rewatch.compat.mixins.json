@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "CreateTrackSplitMixin",
+    "CreateTrainTrackMixin",
     "DistantHorizonsCloudsMixin",
     "DistantHorizonsLevelMixin",
     "DistantHorizonsTreeMixin",
