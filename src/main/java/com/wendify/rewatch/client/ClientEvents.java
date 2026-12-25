@@ -7,6 +7,7 @@ import com.wendify.rewatch.client.editor.EditorState;
 import com.wendify.rewatch.client.editor.PathRenderer;
 import com.wendify.rewatch.client.editor.ReplayHud;
 import com.wendify.rewatch.client.ui.ReplayBrowserScreen;
+import com.wendify.rewatch.record.PacketTap;
 import com.wendify.rewatch.record.Recorder;
 import com.wendify.rewatch.render.ColorGrade;
 import com.wendify.rewatch.render.DepthOfField;
@@ -323,7 +324,11 @@ public final class ClientEvents {
                 : ReWatchConfig.AUTO_RECORD_MULTIPLAYER.get();
         if (auto) {
             // A moment later, once the login packet has been handled and the player exists.
-            mc.tell(() -> Recorder.start(mc));
+            mc.tell(() -> {
+                if (!Recorder.start(mc)) {
+                    PacketTap.takeJoinMessages(event.getConnection());
+                }
+            });
         }
     }
 

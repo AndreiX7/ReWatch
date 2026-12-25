@@ -154,6 +154,8 @@ public final class Recorder {
     }
 
     private void writeOpeningNow() {
+        // What mods sent while joining, before this recording was there to hear it.
+        List<byte[]> joinMessages = PacketTap.takeJoinMessages(connection);
         ProtocolInfo<?> protocol = connection.getInboundProtocol();
         if (mc.level == null || mc.player == null || protocol == null || protocol.id() != ConnectionProtocol.PLAY) {
             abort();
@@ -176,6 +178,7 @@ public final class Recorder {
             }
         }
         self.tick(mc.player, mc.level, protocol, bytes -> writer.write(new PacketRecord(0, PacketRecord.PHASE_PLAY, bytes)));
+        joinMessages.forEach(bytes -> writer.write(new PacketRecord(0, PacketRecord.PHASE_PLAY, bytes)));
         synchronized (pending) {
             startNanos = System.nanoTime();
             pending.forEach(writer::write);
@@ -183,7 +186,8 @@ public final class Recorder {
             state = State.RECORDING;
         }
         thumbnailWanted = true;
-        ReWatch.LOGGER.info("Recording {} started ({} config packets, {} snapshot packets)", writer.name(), config.size(), encoded);
+        ReWatch.LOGGER.info("Recording {} started ({} config packets, {} snapshot packets, {} mod messages from joining)",
+                writer.name(), config.size(), encoded, joinMessages.size());
         toast(mc, "rewatch.toast.recording_started", null);
     }
 

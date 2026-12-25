@@ -1,6 +1,7 @@
 package com.wendify.rewatch.record;
 
 import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.format.PacketRecord;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,7 @@ import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.configuration.ClientboundFinishConfigurationPacket;
 import org.jetbrains.annotations.Nullable;
 
@@ -19,6 +21,9 @@ import org.jetbrains.annotations.Nullable;
  * It always keeps the configuration packets of the current connection (registries, tags, enabled features, mod
  * channel setup): a recording started mid-session needs them to rebuild the world later, and they are only sent when
  * joining. While a recording runs, it also hands every packet to the {@link Recorder}.
+ * <p>
+ * With auto-record on, it also keeps what mods send right after joining. On a fast server those messages are here before
+ * the recording can start, and nothing else brings them back: Create, for one, sends its trains and tracks only once.
  */
 public final class PacketTap {
     private static final Object LOCK = new Object();
@@ -28,6 +33,10 @@ public final class PacketTap {
     private static Connection cacheOwner;
     private static boolean cacheComplete;
     private static final List<byte[]> configCache = new ArrayList<>();
+    private static final List<byte[]> joinMessages = new ArrayList<>();
+    /** The connection whose join messages are still being kept. */
+    @Nullable
+    private static volatile Connection joining;
     private static long encodeFailures;
 
     private PacketTap() {
@@ -53,7 +62,8 @@ public final class PacketTap {
         Recorder recorder = Recorder.active();
         boolean record = recorder != null && recorder.isFor(connection) && recorder.wants(packet);
         boolean cache = phase == ConnectionProtocol.CONFIGURATION;
-        if (!record && !cache) {
+        boolean keep = !record && !cache && connection == joining && packet instanceof ClientboundCustomPayloadPacket;
+        if (!record && !cache && !keep) {
             return;
         }
         List<byte[]> encoded = encodeAll(protocol, packet);
@@ -73,6 +83,15 @@ public final class PacketTap {
                 configCache.addAll(encoded);
                 if (packet instanceof ClientboundFinishConfigurationPacket) {
                     cacheComplete = true;
+                    joinMessages.clear();
+                    joining = autoRecords(connection) ? connection : null;
+                }
+            }
+        }
+        if (keep) {
+            synchronized (LOCK) {
+                if (connection == joining) {
+                    joinMessages.addAll(encoded);
                 }
             }
         }
@@ -81,6 +100,20 @@ public final class PacketTap {
             for (byte[] bytes : encoded) {
                 recorder.onPacket(p, bytes);
             }
+        }
+    }
+
+    private static boolean autoRecords(Connection connection) {
+        return connection.isMemoryConnection() ? ReWatchConfig.AUTO_RECORD_SINGLEPLAYER.get() : ReWatchConfig.AUTO_RECORD_MULTIPLAYER.get();
+    }
+
+    /** What mods sent between joining and now, in order. Nothing more is kept afterwards. */
+    public static List<byte[]> takeJoinMessages(Connection connection) {
+        synchronized (LOCK) {
+            List<byte[]> out = connection == joining ? new ArrayList<>(joinMessages) : List.of();
+            joinMessages.clear();
+            joining = null;
+            return out;
         }
     }
 
