@@ -132,6 +132,11 @@ public final class ReplaySession {
     private final RecordedServer recordedServer = new RecordedServer();
     /** The replay time of the packet being handed over. */
     private double deliveringMs;
+    /** How this server tells its game time, once it has. */
+    @Nullable
+    private ServerClock.Message timeMessage;
+    @Nullable
+    private ServerClock serverClock;
     /** Seek requested from the UI; applied at the next tick. */
     private double pendingSeek = Double.NaN;
     /** While the world is being emptied for a snapshot: everything goes, flying arrows included. */
@@ -516,8 +521,32 @@ public final class ReplaySession {
                 ReWatch.LOGGER.debug("The recorded server's connection type: {}", type);
             }
         }
+        ServerClock.Message time = ServerClock.Message.of(packet, record.data());
+        if (time != null && time.isBetterThan(timeMessage)) {
+            timeMessage = time;
+            serverClock = null;
+        }
         deliverPacket(packet, quiet);
         return packet;
+    }
+
+    /** The recorded server's clock, or null if the recording has none (yet). */
+    @Nullable
+    public ServerClock serverClock() {
+        if (serverClock == null && timeMessage != null) {
+            try {
+                serverClock = ServerClock.read(reader, timeMessage);
+            } catch (IOException e) {
+                ReWatch.LOGGER.warn("Could not read the server's clock of {}", file.getFileName(), e);
+                serverClock = new ServerClock(new double[0], new double[0]);
+            }
+        }
+        return serverClock == null || serverClock.isEmpty() ? null : serverClock;
+    }
+
+    /** The replay time of the message that is being handed over. */
+    public double deliveringMs() {
+        return deliveringMs;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

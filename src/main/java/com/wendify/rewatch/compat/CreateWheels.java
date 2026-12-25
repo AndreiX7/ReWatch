@@ -108,11 +108,11 @@ public final class CreateWheels {
         return (Vec3) location.getClass().getMethod("getLocation").invoke(location);
     }
 
-    private static Object get(Object owner, String name) throws ReflectiveOperationException {
+    static Object get(Object owner, String name) throws ReflectiveOperationException {
         return field(owner.getClass(), name).get(owner);
     }
 
-    private static void set(Object owner, String name, Object value) throws ReflectiveOperationException {
+    static void set(Object owner, String name, Object value) throws ReflectiveOperationException {
         field(owner.getClass(), name).set(owner, value);
     }
 
