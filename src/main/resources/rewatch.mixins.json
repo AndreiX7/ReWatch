@@ -18,6 +18,7 @@
     "FastEntityCullingMixin",
     "FastPlaybackMixin",
     "FogRendererMixin",
+    "InvisibleInReplayMixin",
     "KeptArrowHitMixin",
     "LandWithoutNeighborsMixin",
     "LevelRendererAccessor",
