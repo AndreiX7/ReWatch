@@ -1,10 +1,10 @@
 package com.wendify.rewatch.compat;
 
+import com.google.common.collect.MapMaker;
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.replay.ServerClock;
 import java.util.Arrays;
 import java.util.Map;
-import java.util.WeakHashMap;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -93,16 +93,21 @@ public final class CreateTrainPace {
         private int places;
 
         double tickFor(Pace car, double arriving, int interval, double rolled) {
+            double late = arriving - arrived;
             if (car.train != this) {
                 // A car that was uncoupled goes on from where it was.
                 car.train = this;
                 car.round = Double.isNaN(tick) ? round : round - 1;
+                if (Math.abs(late) > interval / 2.0) {
+                    // Nobody knows which rounds it has had: this is nearer to the next one than to the last.
+                    car.round = round;
+                }
                 if (Double.isNaN(tick) && !Double.isNaN(car.tick)) {
                     tick = car.tick;
                     places = (int) (1 / FOLLOW);
                 }
             }
-            if (car.round >= round || !(Math.abs(arriving - arrived) < interval)) {
+            if (car.round >= round || !(Math.abs(late) < interval)) {
                 boolean goesOn = Math.abs(arriving - tick - interval) <= 2 * interval;
                 double next = tickOf(arriving, tick, interval, rolled, Math.max(FOLLOW, Math.min(FOLLOW_FIRST, 1.0 / places)));
                 // After a jump the first place is the one from the snapshot, told up to three ticks before: the next one counts.
@@ -119,15 +124,22 @@ public final class CreateTrainPace {
         }
     }
 
-    /** By the car's entity: that stays the same when the car is uncoupled. */
-    private static final Map<Object, Pace> PACES = new WeakHashMap<>();
-    private static final Map<Object, Rounds> TRAINS = new WeakHashMap<>();
+    /**
+     * By the car's entity: that stays the same when the car is uncoupled. After a jump it is another one that equals the
+     * old one; in a WeakHashMap it would share the old one's place and lose it as soon as that is cleared from memory.
+     */
+    private static final Map<Object, Pace> PACES = new MapMaker().weakKeys().makeMap();
+    private static final Map<Object, Rounds> TRAINS = new MapMaker().weakKeys().makeMap();
     /** Where the wheels of the car being told its new place stood: the track and the place on it. */
     private static final Object[] TRACK = new Object[WHEELS];
     private static final double[] PLACE = new double[WHEELS];
     private static boolean failed;
 
     private CreateTrainPace() {
+    }
+
+    static Pace paceOf(Object entity) {
+        return PACES.computeIfAbsent(entity, e -> new Pace());
     }
 
     /** Before Create takes over a new place. */
@@ -159,7 +171,7 @@ public final class CreateTrainPace {
         try {
             float[] distances = (float[]) CreateWheels.get(motion, "pointDistanceSnapshot");
             Object[] goals = (Object[]) CreateWheels.get(motion, "pointsToApproach");
-            Pace pace = PACES.computeIfAbsent(entity, e -> new Pace());
+            Pace pace = paceOf(entity);
             boolean[] put = new boolean[WHEELS];
             double rolled = Double.NaN;
             for (int i = 0; i < WHEELS; i++) {

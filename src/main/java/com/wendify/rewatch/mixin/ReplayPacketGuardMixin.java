@@ -19,7 +19,7 @@ public abstract class ReplayPacketGuardMixin {
             target = "Lnet/minecraft/network/Connection;genericsFtw(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;)V"))
     private void rewatch$leaveOutFailing(Packet<?> packet, PacketListener listener, Operation<Void> handle) {
         ReplaySession session = ReplaySession.current();
-        if (session == null || !session.canLeaveOut((Connection) (Object) this)) {
+        if (session == null || !session.canLeaveOut((Connection) (Object) this, packet, listener)) {
             handle.call(packet, listener);
             return;
         }

@@ -40,6 +40,7 @@ import net.minecraft.client.multiplayer.CommonListenerCookie;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.Connection;
+import net.minecraft.network.PacketListener;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.ProtocolInfo;
@@ -294,9 +295,13 @@ public final class ReplaySession {
         return connection;
     }
 
-    /** Whether a packet that fails can be left out: once the recorded world is there, the replay goes on without it. */
-    public boolean canLeaveOut(Connection from) {
-        return from == connection && loaded && !closing;
+    /**
+     * Whether a packet that fails can be left out: once the recorded world is there, the replay goes on without it. What
+     * mods sent while joining can go before that already: some of it only makes sense on a real connection.
+     */
+    public boolean canLeaveOut(Connection from, Packet<?> packet, PacketListener listener) {
+        return from == connection && !closing && (loaded
+                || packet instanceof ClientboundCustomPayloadPacket && listener.protocol() == ConnectionProtocol.PLAY);
     }
 
     /** A packet failed while it was handled. */

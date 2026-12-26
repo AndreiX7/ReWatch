@@ -2,6 +2,8 @@ package com.wendify.rewatch.compat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -155,5 +157,32 @@ class CreateTrainPaceTest {
     void aTrainNotSeenForAWhileIsNotLate() {
         assertEquals(103, CreateTrainPace.tickOf(115, 100, 3, 3.2, 0.02));
         assertEquals(115, CreateTrainPace.tickOf(115, 100, 3, 15.4, 0.02));
+    }
+
+    /** After a jump a car is another object with the same number: what is known must not go when the old one does. */
+    @Test
+    void aCarThatIsMadeAnewStartsAnew() {
+        record Car(int id) {
+        }
+        Car before = new Car(7);
+        Car after = new Car(7);
+        CreateTrainPace.Pace pace = CreateTrainPace.paceOf(before);
+        assertSame(pace, CreateTrainPace.paceOf(before));
+        assertNotSame(pace, CreateTrainPace.paceOf(after));
+    }
+
+    @Test
+    void aNewCarOfARollingTrainIsNotARoundBehind() {
+        CreateTrainPace.Rounds train = new CreateTrainPace.Rounds();
+        CreateTrainPace.Pace old = new CreateTrainPace.Pace();
+        for (int i = 0; i < 20; i++) {
+            old.tick = train.tickFor(old, 100 + 3 * i, 3, Double.NaN);
+        }
+        // The next round comes a little early, and the first to hear of it is new.
+        CreateTrainPace.Pace first = new CreateTrainPace.Pace();
+        CreateTrainPace.Pace second = new CreateTrainPace.Pace();
+        double tick = train.tickFor(first, 159.8, 3, Double.NaN);
+        assertEquals(160, tick, 0.1);
+        assertEquals(tick, train.tickFor(second, 159.9, 3, Double.NaN));
     }
 }
