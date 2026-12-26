@@ -16,7 +16,7 @@ class CreateTrainPaceTest {
         int told = 0;
         for (int now = 0; now < 150; now++) {
             while (told * 3 + late[told % late.length] <= now) {
-                pace.reached(0, told * 3 - wheel, pace.begin(CreateTrainPace.tickOf(now, pace.tick, 3, pace.rolled(0, told * 3 - wheel))), false);
+                pace.reached(0, told * 3 - wheel, pace.begin(CreateTrainPace.tickOf(now, pace.tick, 3, pace.rolled(0, told * 3 - wheel), 0.02)), false);
                 told++;
             }
             double step = pace.step(0, now - 2);
@@ -39,8 +39,8 @@ class CreateTrainPaceTest {
 
     @Test
     void aLongPauseStartsAnew() {
-        assertEquals(500, CreateTrainPace.tickOf(500, 100, 3, Double.NaN));
-        assertEquals(7, CreateTrainPace.tickOf(7, Double.NaN, 3, Double.NaN));
+        assertEquals(500, CreateTrainPace.tickOf(500, 100, 3, Double.NaN, 0.02));
+        assertEquals(7, CreateTrainPace.tickOf(7, Double.NaN, 3, Double.NaN, 0.02));
     }
 
     @Test
@@ -69,6 +69,45 @@ class CreateTrainPaceTest {
         }
     }
 
+    /** A jump lands just before a place is told. The one from the snapshot is almost three ticks old by then. */
+    @Test
+    void afterAJumpTheTrainIsNotLeftAhead() {
+        CreateTrainPace.Rounds train = new CreateTrainPace.Rounds();
+        CreateTrainPace.Pace car = new CreateTrainPace.Pace();
+        double wheel = 48;
+        double told = 48;
+        double next = 51;
+        for (int now = 0; now < 60; now++) {
+            double time = 50.7 + now;
+            boolean first = now == 0;
+            if (first || next <= time) {
+                double arriving = first ? time : next;
+                told = first ? 48 : next;
+                double distance = told - wheel;
+                car.reached(0, distance, car.begin(train.tickFor(car, arriving, 3, car.rolled(0, distance))), false);
+                next += first ? 0 : 3;
+            }
+            double step = car.even ? car.step(0, time - 2) : Math.min(1, car.left[0]);
+            wheel += step;
+            car.left[0] -= step;
+            if (now > 3) {
+                assertEquals(time - 2, wheel, 0.1, "tick " + now);
+                assertEquals(1, step, 0.05, "tick " + now);
+            }
+        }
+    }
+
+    @Test
+    void aLateFirstPlaceIsForgottenSoon() {
+        CreateTrainPace.Rounds train = new CreateTrainPace.Rounds();
+        CreateTrainPace.Pace car = new CreateTrainPace.Pace();
+        double tick = 0;
+        for (int i = 0; i < 20; i++) {
+            car.tick = tick = train.tickFor(car, 100 + 3 * i + (i == 1 ? 2 : 0), 3, Double.NaN);
+        }
+        assertEquals(157, tick, 0.2);
+    }
+
     @Test
     void withoutAKnownSpeedCreateRollsTheWheels() {
         CreateTrainPace.Pace pace = new CreateTrainPace.Pace();
@@ -90,7 +129,7 @@ class CreateTrainPaceTest {
             // The server's own time: it stands still, and then it catches up.
             double server = now < 50 ? now : now < 61 ? 50 : Math.min(now, 50 + (now - 61) * 2.2);
             while (told * 3 <= server) {
-                pace.reached(0, told * 3 - wheel, pace.begin(CreateTrainPace.tickOf(now, pace.tick, 3, pace.rolled(0, told * 3 - wheel))), false);
+                pace.reached(0, told * 3 - wheel, pace.begin(CreateTrainPace.tickOf(now, pace.tick, 3, pace.rolled(0, told * 3 - wheel), 0.02)), false);
                 told++;
             }
             double step = pace.step(0, now - 2);
@@ -114,7 +153,7 @@ class CreateTrainPaceTest {
 
     @Test
     void aTrainNotSeenForAWhileIsNotLate() {
-        assertEquals(103, CreateTrainPace.tickOf(115, 100, 3, 3.2));
-        assertEquals(115, CreateTrainPace.tickOf(115, 100, 3, 15.4));
+        assertEquals(103, CreateTrainPace.tickOf(115, 100, 3, 3.2, 0.02));
+        assertEquals(115, CreateTrainPace.tickOf(115, 100, 3, 15.4, 0.02));
     }
 }

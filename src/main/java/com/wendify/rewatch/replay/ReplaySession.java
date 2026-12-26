@@ -136,7 +136,7 @@ public final class ReplaySession {
     @Nullable
     private ServerClock.Message timeMessage;
     @Nullable
-    private ServerClock serverClock;
+    private CompletableFuture<ServerClock> serverClock;
     /** Seek requested from the UI; applied at the next tick. */
     private double pendingSeek = Double.NaN;
     /** While the world is being emptied for a snapshot: everything goes, flying arrows included. */
@@ -535,18 +535,35 @@ public final class ReplaySession {
         return packet;
     }
 
-    /** The recorded server's clock, or null if the recording has none (yet). */
+    /**
+     * The recorded server's clock, or null if the recording has none (yet). Finding it means reading the whole recording,
+     * which takes seconds for a long one, so that happens in the background; only an export waits for it.
+     */
     @Nullable
     public ServerClock serverClock() {
-        if (serverClock == null && timeMessage != null) {
-            try {
-                serverClock = ServerClock.read(reader, timeMessage);
-            } catch (IOException e) {
-                ReWatch.LOGGER.warn("Could not read the server's clock of {}", file.getFileName(), e);
-                serverClock = new ServerClock(new double[0], new double[0]);
+        if (serverClock == null) {
+            if (timeMessage == null) {
+                return null;
             }
+            ServerClock.Message message = timeMessage;
+            serverClock = CompletableFuture.supplyAsync(() -> readClock(message));
         }
-        return serverClock == null || serverClock.isEmpty() ? null : serverClock;
+        if (!serverClock.isDone() && !com.wendify.rewatch.render.ExportJob.isRunning()) {
+            return null;
+        }
+        ServerClock clock = serverClock.join();
+        return clock.isEmpty() ? null : clock;
+    }
+
+    private ServerClock readClock(ServerClock.Message message) {
+        try {
+            return ServerClock.read(reader, message);
+        } catch (IOException | RuntimeException e) {
+            if (!closing) {
+                ReWatch.LOGGER.warn("Could not read the server's clock of {}", file.getFileName(), e);
+            }
+            return new ServerClock(new double[0], new double[0]);
+        }
     }
 
     /** The replay time of the message that is being handed over. */

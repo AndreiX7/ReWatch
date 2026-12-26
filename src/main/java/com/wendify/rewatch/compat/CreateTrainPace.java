@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * Lets the trains of a replay roll evenly. The server tells where the wheels of a train car are every three ticks, and
  * Create rolls them there in three ticks. When a message arrives a tick late, the car rolls too far and then slows down,
  * and speeds up again when the next one is early. The server's own clock tells when each place was really reached, so
- * here the wheels follow that.
+ * here the wheels follow that, except around a lag of the server.
  */
 public final class CreateTrainPace {
     /** Create reaches a place two ticks after the message with it; so do we, or trains would run ahead of the rest. */
@@ -24,6 +24,8 @@ public final class CreateTrainPace {
     private static final double MAX_GAP = 20;
     /** How much of the difference between a place's arrival and its even step counts. */
     private static final double FOLLOW = 0.02;
+    /** The same for the first places, when it is not known yet how late they usually come. */
+    private static final double FOLLOW_FIRST = 0.25;
     private static final int WHEELS = 4;
 
     /** What is known about the wheels of one car. */
@@ -87,20 +89,32 @@ public final class CreateTrainPace {
         private double tick = Double.NaN;
         private double arrived = Double.NaN;
         private int round;
+        /** How many places there have been since the train was new or had not been seen for a while. */
+        private int places;
 
         double tickFor(Pace car, double arriving, int interval, double rolled) {
             if (car.train != this) {
                 // A car that was uncoupled goes on from where it was.
                 car.train = this;
                 car.round = Double.isNaN(tick) ? round : round - 1;
-                tick = Double.isNaN(tick) ? car.tick : tick;
+                if (Double.isNaN(tick) && !Double.isNaN(car.tick)) {
+                    tick = car.tick;
+                    places = (int) (1 / FOLLOW);
+                }
             }
             if (car.round >= round || !(Math.abs(arriving - arrived) < interval)) {
-                tick = tickOf(arriving, tick, interval, rolled);
+                boolean goesOn = Math.abs(arriving - tick - interval) <= 2 * interval;
+                double next = tickOf(arriving, tick, interval, rolled, Math.max(FOLLOW, Math.min(FOLLOW_FIRST, 1.0 / places)));
+                // After a jump the first place is the one from the snapshot, told up to three ticks before: the next one counts.
+                tick = goesOn && places == 1 ? arriving : next;
+                places = goesOn || next != arriving ? places + 1 : 1;
                 arrived = arriving;
                 round++;
             }
             car.round = round;
+            if (places == 2 && !Double.isNaN(car.tick)) {
+                car.tick = tick - interval;
+            }
             return tick;
         }
     }
@@ -162,7 +176,8 @@ public final class CreateTrainPace {
                     rolled = pace.rolled(i, distances[i]);
                 }
             }
-            double tick = clock == null ? Double.NaN : TRAINS.computeIfAbsent(CreateWheels.get(carriage, "train"), t -> new Rounds())
+            // While the server lagged nobody knows which tick a place is from: then the wheels roll the way Create does it.
+            double tick = clock == null || !clock.isSteady(timeMs) ? Double.NaN : TRAINS.computeIfAbsent(CreateWheels.get(carriage, "train"), t -> new Rounds())
                     .tickFor(pace, clock.arriving(timeMs), interval, rolled);
             double ticks = pace.begin(tick);
             for (int i = 0; i < WHEELS; i++) {
@@ -229,13 +244,14 @@ public final class CreateTrainPace {
      * @param arriving about when it was, from its arrival
      * @param last     the tick of the place before, or NaN
      * @param rolled   how many ticks the train needs to roll there from the place before, or NaN
+     * @param follow   how much of the difference between its arrival and its even step counts
      */
-    static double tickOf(double arriving, double last, int interval, double rolled) {
+    static double tickOf(double arriving, double last, int interval, double rolled, double follow) {
         double next = last + interval;
         double off = arriving - next;
         if (Math.abs(off) <= 2 * interval) {
             // The places are told at even steps, whenever they arrive; the first one may have come late, so follow slowly.
-            return next + FOLLOW * off;
+            return next + follow * off;
         }
         // A long silence: either the server froze and this place is an old one, or there were none in between.
         double steps = Math.max(1, Math.rint(rolled / interval));

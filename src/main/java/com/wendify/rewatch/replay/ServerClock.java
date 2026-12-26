@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import net.minecraft.network.VarLong;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -25,9 +26,13 @@ public final class ServerClock {
     /** How far around a moment the clock is evened out. */
     private static final double WINDOW_MS = 6000;
     private static final double TICK_MS = 50;
+    /** A server whose clock is this many ticks beside the evened-out one was lagging, not just a little late. */
+    private static final double LAG_TICKS = 4;
 
     private final double[] times;
     private final double[] ticks;
+    /** The times at which the server lagged. */
+    private final double[] lags;
 
     /**
      * @param times when the server's game time arrived, in order
@@ -36,6 +41,8 @@ public final class ServerClock {
     ServerClock(double[] times, double[] ticks) {
         this.times = times;
         this.ticks = ticks;
+        this.lags = IntStream.range(0, times.length).filter(i -> Math.abs(at(times[i]) - ticks[i]) > LAG_TICKS)
+                .mapToDouble(i -> times[i]).toArray();
     }
 
     /**
@@ -88,6 +95,19 @@ public final class ServerClock {
 
     boolean isEmpty() {
         return times.length == 0;
+    }
+
+    /**
+     * Whether the evened-out clock can be trusted at that time. A server that hangs or is frozen loses ticks or makes up
+     * for them later, and the clock is wrong for as long as that is within the time it is evened out over.
+     */
+    public boolean isSteady(double timeMs) {
+        int next = Arrays.binarySearch(lags, timeMs);
+        if (next >= 0) {
+            return false;
+        }
+        next = -next - 1;
+        return (next == lags.length || lags[next] - timeMs >= WINDOW_MS) && (next == 0 || timeMs - lags[next - 1] >= WINDOW_MS);
     }
 
     /** The tick whose messages arrived at that time, as unevenly as they came. */

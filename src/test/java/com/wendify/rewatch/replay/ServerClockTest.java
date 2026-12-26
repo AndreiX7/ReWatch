@@ -41,6 +41,32 @@ class ServerClockTest {
     }
 
     @Test
+    void anEvenBusyOrSlowServerIsSteady() {
+        for (ServerClock clock : new ServerClock[] {clock(30, i -> 0), clock(30, i -> i * 37 % 60), clock(30, i -> i == 14 ? 200 : 0),
+                clock(30, i -> 500 * i)}) {
+            for (double t = 0; t < 30000; t += 130) {
+                assertTrue(clock.isSteady(t));
+            }
+        }
+    }
+
+    @Test
+    void aroundALagTheClockIsNotSteady() {
+        // The server hangs for 2.5 s after the 15th message and never makes up for it.
+        ServerClock clock = clock(40, i -> i > 14 ? 2500 : 0);
+        assertTrue(clock.isSteady(5000));
+        for (double t = 10000; t < 22000; t += 130) {
+            assertFalse(clock.isSteady(t));
+        }
+        assertTrue(clock.isSteady(28000));
+        // It hangs for 600 ms and makes up for it, so only one message is late.
+        clock = clock(40, i -> i == 14 ? 600 : 0);
+        assertTrue(clock.isSteady(5000));
+        assertFalse(clock.isSteady(14000));
+        assertTrue(clock.isSteady(22000));
+    }
+
+    @Test
     void withHardlyAnyTimesItStillRuns() {
         assertEquals(8010, clock(1, i -> 0).at(1000), 1e-6);
     }
