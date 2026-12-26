@@ -135,4 +135,32 @@ class ActorTest {
         assertTrue(PoseBlend.blend(null, giant, 0.05).leavesItsBox());
         assertTrue(PoseBlend.blend(giant, null, 0.95).leavesItsBox());
     }
+
+    /** Keys a millisecond apart in strong slow motion: the body moves evenly and never waits or jumps at a key. */
+    @Test
+    void closeKeysBlendEvenlyInSlowMotion() {
+        java.util.List<TrackKey<Pose>> keys = new java.util.ArrayList<>();
+        for (int i = 0; i <= 10; i++) {
+            TrackKey<Pose> k = new TrackKey<>(i + 1, 1000 + i,
+                    new Pose(Pose.Root.IDENTITY, Map.of(), new Pose.Pin(i, 64, 0, 0), true));
+            k.easing = Easing.LINEAR;
+            keys.add(k);
+        }
+        for (double t = 1000; t < 1010; t += 0.1) {
+            double x = PoseBlend.pinPlace(PoseBlend.at(keys, t), 0, 0, 0, 0)[0];
+            assertEquals(t - 1000, x, 1e-6, "at " + t);
+        }
+    }
+
+    /** A held key still gives way at its rounded time, so a cut set while paused between two milliseconds shows. */
+    @Test
+    void heldKeyGivesWayAtItsRoundedTime() {
+        TrackKey<Pose> a = new TrackKey<>(1, 1000, lying());
+        a.easing = Easing.HOLD;
+        TrackKey<Pose> b = new TrackKey<>(2, 2000, Pose.NEUTRAL);
+        java.util.List<TrackKey<Pose>> keys = java.util.List.of(a, b);
+        assertTrue(PoseBlend.at(keys, 1999.4).pinned());
+        assertFalse(PoseBlend.at(keys, 1999.6).pinned());
+        assertTrue(PoseBlend.at(keys, 999.6).pinned());
+    }
 }

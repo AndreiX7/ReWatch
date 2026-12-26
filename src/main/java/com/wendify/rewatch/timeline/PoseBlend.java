@@ -46,8 +46,11 @@ public final class PoseBlend {
             return null;
         }
         int i = 0;
-        for (int j = 0; j < keys.size(); j++) {
-            if (keys.get(j).timeMs <= timeMs + 0.5) {
+        for (int j = 1; j < keys.size(); j++) {
+            // A held key may give way half a millisecond early, so a cut shows at its own rounded time. A blend may not:
+            // in strong slow motion that is a visible jump.
+            double early = keys.get(j - 1).easing == Easing.HOLD ? 0.5 : 0;
+            if (keys.get(j).timeMs <= timeMs + early) {
                 i = j;
             }
         }
