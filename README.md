@@ -2,6 +2,8 @@
 
 ![ReWatch: Play first, film later.](docs/images/banner.jpg)
 
+**ReWatch is in Beta.** It's ready to use, but you may run into bugs or things that don't work as expected. If something goes wrong, please [report it](https://rewatch.wendify.net/docs/report) so it can be fixed.
+
 Record your Minecraft sessions. Fly a camera through them along a keyframed path, pose and add characters, give them voices, then export the result as a video.
 
 ReWatch is a client-side mod for **Minecraft 1.21.1** on **NeoForge 21.1.251 or newer**. It records what the server sends you, so it works in singleplayer and on any server, with no server-side install.
