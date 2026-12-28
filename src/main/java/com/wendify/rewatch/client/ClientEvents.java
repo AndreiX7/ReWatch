@@ -45,6 +45,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /** Game-bus event handlers: recording keys, replay keys, menus, the camera's roll and zoom, and frame hooks. */
 public final class ClientEvents {
@@ -349,6 +350,13 @@ public final class ClientEvents {
             return;
         }
         Recorder.stopActive(true);
+    }
+
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) {
+            com.wendify.rewatch.compat.ContraptionWorlds.forget(event.getLevel());
+        }
     }
 
     // ------------------------------------------------------------------ menus
