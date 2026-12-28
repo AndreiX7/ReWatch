@@ -3,8 +3,11 @@ package com.wendify.rewatch.compat;
 import com.google.common.collect.MapMaker;
 import com.wendify.rewatch.ReWatch;
 import com.wendify.rewatch.replay.ServerClock;
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.Map;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -22,11 +25,14 @@ public final class CreateTrainPace {
     private static final double MAX_BACK = 6;
     /** After a longer time without a place, the speed is not known. */
     private static final double MAX_GAP = 20;
+    /** Places less than this many ticks apart are the same one. */
+    private static final double SAME = 0.5;
     /** How much of the difference between a place's arrival and its even step counts. */
     private static final double FOLLOW = 0.02;
     /** The same for the first places, when it is not known yet how late they usually come. */
     private static final double FOLLOW_FIRST = 0.25;
     private static final int WHEELS = 4;
+    private static final String[] PLACE_PARTS = {"node1", "node2", "edge", "position"};
 
     /** What is known about the wheels of one car. */
     static final class Pace {
@@ -43,6 +49,8 @@ public final class CreateTrainPace {
         /** How far a wheel rolled per tick before that place. */
         final double[] speed = new double[WHEELS];
         final Object[] goals = new Object[WHEELS];
+        /** What Create knows about the car, with its wheels. */
+        private WeakReference<Object> carriage = new WeakReference<>(null);
 
         /** @return how far the wheel has to roll to be where it was at that tick */
         double step(int wheel, double atTick) {
@@ -59,7 +67,8 @@ public final class CreateTrainPace {
         /** The time of a new place, before {@link #reached} tells it for each wheel. */
         double begin(double newTick) {
             double ticks = newTick - tick;
-            even = ticks > 0 && ticks <= MAX_GAP;
+            // The same place told twice says nothing new about the speed.
+            even = ticks > 0 && ticks <= MAX_GAP || even && ticks > -SAME;
             tick = newTick;
             return ticks;
         }
@@ -72,7 +81,7 @@ public final class CreateTrainPace {
         void reached(int wheel, double distance, double ticks, boolean put) {
             if (!even) {
                 speed[wheel] = 0;
-            } else if (!put) {
+            } else if (!put && ticks >= SAME) {
                 speed[wheel] = (distance - left[wheel]) / ticks;
             }
             left[wheel] = put ? 0 : distance;
@@ -91,6 +100,8 @@ public final class CreateTrainPace {
         private int round;
         /** How many places there have been since the train was new or had not been seen for a while. */
         private int places;
+        /** How many of the next places may come at other steps: a train that was uncoupled has its own rhythm. */
+        private int unsure;
 
         double tickFor(Pace car, double arriving, int interval, double rolled) {
             double late = arriving - arrived;
@@ -105,9 +116,21 @@ public final class CreateTrainPace {
                 if (Double.isNaN(tick) && !Double.isNaN(car.tick)) {
                     tick = car.tick;
                     places = (int) (1 / FOLLOW);
+                    unsure = 2;
                 }
             }
             if (car.round >= round || !(Math.abs(late) < interval)) {
+                if (unsure > 0) {
+                    unsure--;
+                    // How far it rolled tells how many ticks it was.
+                    double ticks = Math.rint(rolled);
+                    if (ticks >= 0 && ticks <= 2 * interval && Math.abs(arriving - tick - ticks) <= interval) {
+                        tick += ticks - interval;
+                    } else if (unsure == 0) {
+                        // It stands: find the rhythm anew before it rolls.
+                        places = Math.min(places, 4);
+                    }
+                }
                 boolean goesOn = Math.abs(arriving - tick - interval) <= 2 * interval;
                 double next = tickOf(arriving, tick, interval, rolled, Math.max(FOLLOW, Math.min(FOLLOW_FIRST, 1.0 / places)));
                 // After a jump the first place is the one from the snapshot, told up to three ticks before: the next one counts.
@@ -142,6 +165,51 @@ public final class CreateTrainPace {
         return PACES.computeIfAbsent(entity, e -> new Pace());
     }
 
+    /**
+     * When a car is uncoupled, Create gets a new record of it whose wheels are nowhere. The car would stand still until
+     * the next place is told and then jump there. This puts the new wheels where the old ones are, so it rolls on.
+     *
+     * @param entity the car, after Create has looked up its record
+     */
+    public static void keepWheels(Object entity) {
+        Pace pace = PACES.get(entity);
+        Object old = pace == null ? null : pace.carriage.get();
+        if (failed || old == null) {
+            return;
+        }
+        try {
+            Object carriage = CreateWheels.get(entity, "carriage");
+            if (carriage == null || carriage == old) {
+                return;
+            }
+            pace.carriage = new WeakReference<>(carriage);
+            Level level = ((Entity) entity).level();
+            Object here = carriage.getClass().getMethod("getDimensional", Level.class).invoke(carriage, level);
+            if ((boolean) CreateWheels.get(here, "pointsInitialised")) {
+                return;
+            }
+            Object[] from = new Object[WHEELS];
+            Object[] to = new Object[WHEELS];
+            for (int i = 0; i < WHEELS; i++) {
+                from[i] = wheel(old, i);
+                to[i] = wheel(carriage, i);
+                if ((from[i] == null) != (to[i] == null) || from[i] != null && CreateWheels.get(from[i], "edge") == null) {
+                    return;
+                }
+            }
+            for (int i = 0; i < WHEELS; i++) {
+                if (from[i] != null) {
+                    for (String part : PLACE_PARTS) {
+                        CreateWheels.set(to[i], part, CreateWheels.get(from[i], part));
+                    }
+                }
+            }
+            CreateWheels.set(here, "pointsInitialised", true);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            fail(e);
+        }
+    }
+
     /** Before Create takes over a new place. */
     public static void beforeNewGoal(Object carriage, Object motion) {
         if (failed) {
@@ -172,6 +240,9 @@ public final class CreateTrainPace {
             float[] distances = (float[]) CreateWheels.get(motion, "pointDistanceSnapshot");
             Object[] goals = (Object[]) CreateWheels.get(motion, "pointsToApproach");
             Pace pace = paceOf(entity);
+            if (pace.carriage.get() != carriage) {
+                pace.carriage = new WeakReference<>(carriage);
+            }
             boolean[] put = new boolean[WHEELS];
             double rolled = Double.NaN;
             for (int i = 0; i < WHEELS; i++) {
@@ -181,7 +252,7 @@ public final class CreateTrainPace {
                 if (put[i] && Float.isNaN(distances[i])) {
                     // The car is new to Create, which has only placed its wheels so far.
                     distances[i] = 0;
-                    for (String part : new String[] {"node1", "node2", "edge", "position"}) {
+                    for (String part : PLACE_PARTS) {
                         CreateWheels.set(goals[i], part, CreateWheels.get(wheel, part));
                     }
                 } else if (!put[i] && Double.isNaN(rolled)) {

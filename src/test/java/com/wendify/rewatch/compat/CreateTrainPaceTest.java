@@ -153,6 +153,48 @@ class CreateTrainPaceTest {
         assertEquals(106, alone.tickFor(car, 108, 3, Double.NaN), 0.1);
     }
 
+    /** Every train is told its places in its own rhythm; the wheels must not notice the change. */
+    @Test
+    void anUncoupledCarRollsOnInItsNewRhythm() {
+        // The first place after uncoupling, and the one after which the new rhythm starts: by ticks since the last one.
+        for (int[] steps : new int[][] {{3, 1}, {3, 2}, {3, 3}, {1, 3}, {2, 1}, {1, 1}, {0, 2}, {3, 0}, {4, 3}}) {
+            CreateTrainPace.Rounds train = new CreateTrainPace.Rounds();
+            CreateTrainPace.Rounds alone = new CreateTrainPace.Rounds();
+            CreateTrainPace.Pace car = new CreateTrainPace.Pace();
+            double wheel = 98;
+            int next = 100;
+            int told = 0;
+            for (int now = 100; now < 220; now++) {
+                while (next <= now) {
+                    double distance = next - wheel;
+                    double tick = (told < 20 ? train : alone).tickFor(car, now + 0.6, 3, car.rolled(0, distance));
+                    car.reached(0, distance, car.begin(tick), false);
+                    next += told == 19 ? steps[0] : told == 20 ? steps[1] : 3;
+                    told++;
+                }
+                double step = car.even ? car.step(0, now + 0.6 - 2) : Math.min(1, car.left[0]);
+                wheel += step;
+                car.left[0] -= step;
+                if (now > 110) {
+                    assertEquals(1, step, 0.1, steps[0] + ", " + steps[1] + " at " + now);
+                    assertEquals(now - 2, wheel, 0.7, steps[0] + ", " + steps[1] + " at " + now);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aCarUncoupledWhileStandingFindsItsRhythmBeforeItRolls() {
+        CreateTrainPace.Rounds alone = new CreateTrainPace.Rounds();
+        CreateTrainPace.Pace car = new CreateTrainPace.Pace();
+        car.tick = 100;
+        double tick = 0;
+        for (int arriving = 103; arriving < 180; arriving += arriving == 103 ? 1 : 3) {
+            tick = car.tick = alone.tickFor(car, arriving, 3, Double.NaN);
+        }
+        assertEquals(179, tick, 0.5);
+    }
+
     @Test
     void aTrainNotSeenForAWhileIsNotLate() {
         assertEquals(103, CreateTrainPace.tickOf(115, 100, 3, 3.2, 0.02));
