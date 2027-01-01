@@ -40,11 +40,18 @@ final class SelfPlayerSynth {
     private byte[] lastData = new byte[0];
     private byte[] lastEquipment = new byte[0];
     private int ticksSinceFullSync;
+    private final OwnVehicle vehicle = new OwnVehicle();
+
+    /** From the network thread: whether the server only repeats where the player steered their own vehicle to. */
+    boolean isEcho(Packet<?> packet) {
+        return vehicle.isEcho(packet);
+    }
 
     /** Forget everything, so the next tick re-sends the player in full (after a respawn or dimension change too). */
     void reset() {
         lastLevel = null;
         lastPlayer = null;
+        vehicle.reset();
     }
 
     void tick(LocalPlayer player, ClientLevel level, ProtocolInfo<?> protocol, Consumer<byte[]> out) {
@@ -64,6 +71,8 @@ final class SelfPlayerSynth {
             lastX = Double.NaN;
             ticksSinceFullSync = 0;
         }
+
+        vehicle.tick(player, packets::add);
 
         // Position and body rotation: every tick something changed, and once a second anyway (as servers do).
         boolean moved = Double.isNaN(lastX) || player.getX() != lastX || player.getY() != lastY || player.getZ() != lastZ

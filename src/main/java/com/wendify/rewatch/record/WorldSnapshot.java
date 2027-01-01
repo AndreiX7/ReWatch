@@ -14,6 +14,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -32,6 +33,7 @@ import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.network.protocol.game.CommonPlayerSpawnInfo;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -194,6 +196,10 @@ public final class WorldSnapshot {
                     && include.test(entity) && include.test(leashable.getLeashHolder())) {
                 out.add(new ClientboundSetEntityLinkPacket(entity, leashable.getLeashHolder()));
             }
+        }
+        // Boss bars already on the screen: the server only sends their changes from here on.
+        for (BossEvent bar : mc.gui.getBossOverlay().events.values()) {
+            out.add(ClientboundBossEventPacket.createAddPacket(bar));
         }
         return out;
     }

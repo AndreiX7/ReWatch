@@ -212,6 +212,9 @@ public final class Recorder {
         if (packet instanceof ClientboundKeepAlivePacket || packet instanceof ClientboundPingPacket) {
             return false;
         }
+        if (self.isEcho(packet)) {
+            return false;
+        }
         if (!recordChat) {
             return !(packet instanceof ClientboundPlayerChatPacket || packet instanceof ClientboundDisguisedChatPacket
                     || packet instanceof ClientboundSystemChatPacket chat && !chat.overlay());
