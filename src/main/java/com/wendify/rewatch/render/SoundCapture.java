@@ -1,6 +1,8 @@
 package com.wendify.rewatch.render;
 
 import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.mixin.SoundEngineAccessor;
+import com.wendify.rewatch.mixin.SoundManagerAccessor;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.TimeMap;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
@@ -91,7 +93,49 @@ public final class SoundCapture {
     }
 
     void setListening(boolean listening) {
+        if (listening && !this.listening) {
+            this.listening = true;
+            takeLoops();
+        }
         this.listening = listening;
+    }
+
+    /** What already hums along when the video begins (an engine, a minecart) is not started again, so it is taken now. */
+    private void takeLoops() {
+        try {
+            SoundEngine engine = ((SoundManagerAccessor) mc.getSoundManager()).rewatch$soundEngine();
+            for (SoundInstance sound : List.copyOf(((SoundEngineAccessor) engine).rewatch$playing().keySet())) {
+                if (sound.isLooping() && !(sound instanceof TickableSoundInstance t && t.isStopped())) {
+                    write(mc.getSoundManager(), sound);
+                }
+            }
+        } catch (RuntimeException e) {
+            ReWatch.LOGGER.debug("Could not take the sounds already playing for the video", e);
+        }
+    }
+
+    /** Whether a sound of this video is still going on. */
+    public static boolean isPlaying(SoundInstance sound) {
+        SoundCapture capture = active;
+        if (capture == null) {
+            return false;
+        }
+        double now = now();
+        for (int i = capture.played.size() - 1; i >= 0; i--) {
+            Played p = capture.played.get(i);
+            if (p.instance == sound) {
+                if (p.endMs <= now || p.looping) {
+                    return p.endMs > now;
+                }
+                CompletableFuture<SoundMix.Clip> clip = capture.clips.get(p.file);
+                if (clip == null || !clip.isDone() || clip.isCompletedExceptionally()) {
+                    return clip != null && !clip.isDone();
+                }
+                SoundMix.Clip c = clip.join();
+                return (now - p.startMs) / 1000.0 * pitch(sound) < c.frames() / (double) c.rate();
+            }
+        }
+        return false;
     }
 
     private static double now() {
@@ -115,6 +159,10 @@ public final class SoundCapture {
     private void take(SoundEngine engine, SoundManager manager, SoundInstance instance) {
         // Mods get to change or cancel the sound, as when it plays.
         instance = net.neoforged.neoforge.client.ClientHooks.playSound(engine, instance);
+        write(manager, instance);
+    }
+
+    private void write(SoundManager manager, @Nullable SoundInstance instance) {
         if (instance == null || !instance.canPlaySound()) {
             return;
         }

@@ -6,8 +6,8 @@ import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.Environment;
 import com.wendify.rewatch.compat.CreateRails;
 import com.wendify.rewatch.compat.DistantHorizonsSupport;
+import com.wendify.rewatch.compat.Ships;
 import com.wendify.rewatch.format.PacketRecord;
-import com.wendify.rewatch.format.PacketStream;
 import com.wendify.rewatch.format.RecordingMeta;
 import com.wendify.rewatch.format.RecordingReader;
 import com.wendify.rewatch.record.PacketCodec;
@@ -101,8 +101,17 @@ public final class ReplaySession {
     private final SnapshotStore snapshots = new SnapshotStore();
     private final RailHistory rails = new RailHistory();
     private boolean handingOverModMessage;
+    /** Land being unloaded on purpose, not because the recorded player went on. */
+    private boolean unloading;
+    private final ShipClock shipClock = new ShipClock();
+    /** The tick of the server's ship counter being shown, or NaN. */
+    private double shipTick = Double.NaN;
+    /** Everything recorded up to this time has been handed over. */
+    private double deliveredMs;
+    /** While skipping ahead, ships take in their movement this often, or it would pile up. */
+    private static final double SHIPS_EVERY_MS = 5000;
     private final ReplayCamera camera;
-    private PacketStream.Reader packets;
+    private EvenShips packets;
     @Nullable
     private PacketRecord lookahead;
     private long recordsRead;
@@ -156,7 +165,7 @@ public final class ReplaySession {
         this.file = file;
         this.reader = reader;
         this.meta = reader.meta();
-        this.packets = reader.openPackets();
+        this.packets = new EvenShips(reader.openPackets(), Ships.present());
         this.camera = new ReplayCamera(this);
         this.connection = new Connection(PacketFlow.CLIENTBOUND);
         this.channel = new EmbeddedChannel(new ChannelInitializer<Channel>() {
@@ -464,6 +473,7 @@ public final class ReplaySession {
         deliveryDepth++;
         boolean wasFast = fastForwarding;
         fastForwarding = fastForward;
+        double shipsAt = deliveredMs;
         try {
             while (true) {
                 if (lookahead == null) {
@@ -474,6 +484,10 @@ public final class ReplaySession {
                 }
                 if (lookahead.timeMs() > target) {
                     break;
+                }
+                if (fastForward && quiet && Ships.present() && mc.level != null && lookahead.timeMs() - shipsAt >= SHIPS_EVERY_MS) {
+                    shipsAt = deliveredMs = lookahead.timeMs();
+                    Ships.tick(mc.level);
                 }
                 PacketRecord record = lookahead;
                 lookahead = null;
@@ -489,6 +503,7 @@ public final class ReplaySession {
         } catch (IOException e) {
             ReWatch.LOGGER.error("Reading replay {} failed", file.getFileName(), e);
         } finally {
+            deliveredMs = target;
             fastForwarding = wasFast;
             deliveryDepth--;
         }
@@ -573,6 +588,21 @@ public final class ReplaySession {
         }
     }
 
+    /** The ships are about to take their next tick. */
+    public void advanceShips() {
+        shipTick = shipClock.pointer(deliveredMs);
+    }
+
+    /** The tick of the server's ship counter that is shown, or NaN when the recording has not told any. */
+    public double shipTick() {
+        return shipTick;
+    }
+
+    private void forgetShipTime() {
+        shipClock.reset();
+        shipTick = Double.NaN;
+    }
+
     /** The replay time of the message that is being handed over. */
     public double deliveringMs() {
         return deliveringMs;
@@ -586,6 +616,9 @@ public final class ReplaySession {
     /** Filters a packet and hands it to the connection as if it had just arrived from a server. */
     void deliverPacket(Packet<?> raw, boolean quiet) {
         Packet<?> packet = PacketFilter.filter(raw, quiet, placeCamera, showChat);
+        if (packet != null && !unloading) {
+            packet = ReplayLand.filter(packet, mc.level, this::unload);
+        }
         if (packet == null) {
             return;
         }
@@ -595,6 +628,8 @@ public final class ReplaySession {
         if (packet instanceof ClientboundRespawnPacket) {
             camera.onRespawn();
             changedSections.clear();
+            // Every dimension counts its ships' ticks by itself.
+            forgetShipTime();
         }
         if (packet instanceof ClientboundLoginPacket login) {
             DistantHorizonsSupport.prepare(meta, login.commonPlayerSpawnInfo());
@@ -621,6 +656,7 @@ public final class ReplaySession {
         net.minecraft.world.entity.projectile.AbstractArrow heldBack = arrowHeldBack(packet);
         LocalPlayer player = mc.player;
         Vec3 velocity = player == null ? null : player.getDeltaMovement();
+        java.util.Map<Entity, java.util.Optional<Vec3>> riders = ridersOf(packet);
         try {
             Packet<?> delivered = packet;
             handingOverModMessage = packet instanceof ClientboundCustomPayloadPacket;
@@ -631,6 +667,15 @@ public final class ReplaySession {
             }
         }
         handingOverModMessage = false;
+        riders.forEach(ReplaySession::stoodUp);
+        if (packet instanceof ClientboundLoginPacket login) {
+            // Goes through the filter above, which widens it.
+            deliverPacket(new net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket(login.chunkRadius()), quiet);
+        }
+        int ship = Ships.tickIn(packet);
+        if (ship >= 0) {
+            shipClock.note(deliveringMs, ship);
+        }
         notePlaced(packet);
         if (heldBack != null && !heldBack.isRemoved()) {
             heldBack.setDeltaMovement(arrowSpeeds.get(heldBack.getId()));
@@ -676,6 +721,49 @@ public final class ReplaySession {
         }
         com.wendify.rewatch.client.editor.EditorState editor = com.wendify.rewatch.client.editor.EditorState.currentOrNull();
         return editor == null ? null : PuppetPlaces.puppet(editor.timeline(), id);
+    }
+
+    /** Who rides what a message is about to empty or remove, each with their place on a flying ship, if it is on one. */
+    private java.util.Map<Entity, java.util.Optional<Vec3>> ridersOf(Packet<?> packet) {
+        ClientLevel level = mc.level;
+        int[] vehicles = packet instanceof net.minecraft.network.protocol.game.ClientboundSetPassengersPacket seats ? new int[] {seats.getVehicle()}
+                : packet instanceof ClientboundRemoveEntitiesPacket remove ? remove.getEntityIds().toIntArray() : null;
+        if (level == null || vehicles == null) {
+            return java.util.Map.of();
+        }
+        java.util.Map<Entity, java.util.Optional<Vec3>> riders = new java.util.HashMap<>();
+        for (int id : vehicles) {
+            Entity vehicle = level.getEntity(id);
+            if (vehicle != null) {
+                for (Entity rider : vehicle.getPassengers()) {
+                    riders.put(rider, java.util.Optional.ofNullable(Ships.seatOf(rider)));
+                }
+            }
+        }
+        return riders;
+    }
+
+    /**
+     * Someone who was riding may have got off. Each time a rider turns, the game sets them gliding to where they were
+     * then. The seat holds them, but once off it they would glide there, to somewhere a fast ride left long ago.
+     */
+    private static void stoodUp(Entity rider, java.util.Optional<Vec3> onShip) {
+        if (rider.isPassenger() || rider.isRemoved()) {
+            return;
+        }
+        rider.lerpTo(rider.getX(), rider.getY(), rider.getZ(), rider.lerpTargetYRot(), rider.lerpTargetXRot(), 1);
+        onShip.ifPresent(place -> Ships.putAboard(rider, place));
+    }
+
+    /** Really takes a piece of land out of the world. */
+    private void unload(net.minecraft.world.level.ChunkPos at) {
+        boolean before = unloading;
+        unloading = true;
+        try {
+            deliverPacket(new ClientboundForgetLevelChunkPacket(at), true);
+        } finally {
+            unloading = before;
+        }
     }
 
     private static boolean changesBlocks(Packet<?> packet) {
@@ -906,6 +994,7 @@ public final class ReplaySession {
         // A change only counts from the clock's own tick on.
         clock.tick();
         try {
+            Ships.tick(level);
             List<Entity> entities = new ArrayList<>();
             level.entitiesForRendering().forEach(entities::add);
             for (Entity e : entities) {
@@ -1006,7 +1095,7 @@ public final class ReplaySession {
         }
         clearWorld(content);
         placedAt.clear();
-        deliveringMs = snapshot.timeMs();
+        deliveringMs = deliveredMs = snapshot.timeMs();
         if (!rails.isEmpty()) {
             CreateRails.clear();
             for (PacketRecord record : rails.upTo(snapshot.recordsRead())) {
@@ -1022,7 +1111,7 @@ public final class ReplaySession {
         turnBodies(snapshot.bodyYaws());
         try {
             packets.close();
-            packets = reader.openPackets();
+            packets = new EvenShips(reader.openPackets(), Ships.present());
             lookahead = null;
             recordsRead = 0;
             while (recordsRead < snapshot.recordsRead()) {
@@ -1099,11 +1188,17 @@ public final class ReplaySession {
                 clearing = false;
             }
         }
+        // After the entities: some of them live on a ship.
+        for (Packet<?> ship : Ships.removal(level)) {
+            deliverPacket(ship, true);
+        }
+        Ships.forgetTime(level);
+        forgetShipTime();
         var storage = level.getChunkSource().storage;
         for (int i = 0; i < storage.chunks.length(); i++) {
             LevelChunk chunk = storage.chunks.get(i);
             if (chunk != null) {
-                deliverPacket(new ClientboundForgetLevelChunkPacket(chunk.getPos()), true);
+                unload(chunk.getPos());
             }
         }
         if (mc.getConnection() != null) {
@@ -1255,6 +1350,8 @@ public final class ReplaySession {
                 anchors.put(id, history);
             }
             observe(e, history);
+        } else if (e == null && level != null && Ships.present() && Double.isNaN(pendingSeek) && !fastForwarding) {
+            history = observeShip(level, id, history);
         }
         return history == null ? null : history.at(AnchorHistory.onTicks(timeMs, this.timeMs), smoothing);
     }
@@ -1272,13 +1369,51 @@ public final class ReplaySession {
         return history != null && history.saw(AnchorHistory.onTicks(timeMs, this.timeMs)) ? anchor : null;
     }
 
+    /** The place on each followed ship the camera is held to: its middle when first seen, also if it loses blocks later. */
+    private final Map<UUID, Vec3> shipPlaces = new java.util.HashMap<>();
+    /** The replay time each followed ship was last looked at: it only moves from tick to tick. */
+    private final Map<UUID, Double> shipsSeenAt = new java.util.HashMap<>();
+
+    /** As {@link #observe}, for a flying ship: where it is at the current tick and the one before, and how it is turned. */
+    @Nullable
+    private AnchorHistory observeShip(ClientLevel level, UUID id, @Nullable AnchorHistory history) {
+        long tick = Math.round(this.timeMs / TICK_MS);
+        Double seen = shipsSeenAt.put(id, this.timeMs);
+        if (history != null && history.has(tick) && (paused || seen != null && seen == this.timeMs)) {
+            return history;
+        }
+        Vec3 place = shipPlaces.get(id);
+        if (place == null) {
+            place = Ships.middleOf(level, id);
+            if (place == null) {
+                return history;
+            }
+            shipPlaces.put(id, place);
+        }
+        double[][] at = Ships.anchors(level, id, place);
+        if (at == null) {
+            return history;
+        }
+        if (history == null) {
+            history = new AnchorHistory();
+            anchors.put(id, history);
+        }
+        history.put(tick - 1, at[0]);
+        history.put(tick, at[1]);
+        return history;
+    }
+
     /** Records an entity's anchor at the current tick and the one before (its previous position). */
     private void observe(Entity e, AnchorHistory history) {
         long tick = Math.round(this.timeMs / TICK_MS);
         double half = e.getBbHeight() * 0.5;
         double x = e.getX(), y = e.getY() + half, z = e.getZ();
         double xo = e.xo, yo = e.yo + half, zo = e.zo;
-        double tx = e.lerpTargetX(), ty = e.lerpTargetY() + half, tz = e.lerpTargetZ();
+        // A rider goes where the seat goes. What the recording says of them is only how they turn, and with it comes the
+        // place they were at then, which a fast ship or train has long left.
+        Vec3 target = e.isPassenger() ? e.position()
+                : Ships.toWorld(e.level(), new Vec3(e.lerpTargetX(), e.lerpTargetY(), e.lerpTargetZ()));
+        double tx = target.x, ty = target.y + half, tz = target.z;
         if (paused && history.has(tick)) {
             return;
         }
@@ -1392,7 +1527,8 @@ public final class ReplaySession {
         }
         Entity e = level.getEntities().get(id);
         if (e == null) {
-            return null;
+            Ships.Ship ship = Ships.byId(level, id, partialTick);
+            return ship == null ? null : new double[] {ship.middle().x, ship.middle().y, ship.middle().z};
         }
         Vec3 p = e.getPosition(partialTick);
         return new double[] {p.x, p.y + e.getBbHeight() * 0.5, p.z};

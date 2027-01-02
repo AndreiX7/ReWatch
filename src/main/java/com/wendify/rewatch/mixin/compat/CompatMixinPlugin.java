@@ -23,11 +23,17 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".DistantHorizons")) {
             return installed("distanthorizons");
         }
+        if (mixinClassName.endsWith(".IrisFarMixin")) {
+            return installed("iris") && installed("distanthorizons");
+        }
         if (mixinClassName.endsWith(".IrisPreviousViewMixin") || mixinClassName.endsWith("SolidParticlesMixin")) {
             return installed("iris");
         }
         if (mixinClassName.contains(".Create")) {
             return installed("create");
+        }
+        if (mixinClassName.contains(".Sable")) {
+            return installed("sable");
         }
         if (mixinClassName.endsWith(".SodiumLandMixin")) {
             return installed("sodium");

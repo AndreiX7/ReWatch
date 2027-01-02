@@ -35,7 +35,9 @@
     "SectionOcclusionGraphMixin",
     "SectionRenderDispatcherMixin",
     "ServerSoundPacketMixin",
+    "SoundEngineAccessor",
     "SoundEngineMixin",
+    "SoundManagerAccessor",
     "TextureStateShardInvoker",
     "TimerMixin"
   ],

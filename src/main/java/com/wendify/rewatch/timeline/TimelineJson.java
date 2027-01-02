@@ -279,9 +279,9 @@ public final class TimelineJson {
                     double[] fallback = null;
                     if (a.has("fallback")) {
                         JsonArray f = a.getAsJsonArray("fallback");
-                        if (f.size() == 5) {
-                            fallback = new double[5];
-                            for (int i = 0; i < 5; i++) {
+                        if (f.size() == 5 || f.size() == 6) {
+                            fallback = new double[f.size()];
+                            for (int i = 0; i < fallback.length; i++) {
                                 fallback[i] = f.get(i).getAsDouble();
                             }
                         }

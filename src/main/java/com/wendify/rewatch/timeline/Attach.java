@@ -3,16 +3,18 @@ package com.wendify.rewatch.timeline;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
+import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 
 /**
- * A keyframe stuck to an entity: a player, mob, minecart, boat or arrow. The keyframe's position is then an offset from
+ * A keyframe stuck to an entity (a player, mob, minecart, boat or arrow) or to a flying ship. The keyframe's position is then an offset from
  * the entity. With {@link #turn} the offset (and the camera's direction) turns with the entity too, like a camera
  * mounted on it; without, the camera only moves with it and keeps its own direction.
  * <p>
  * An entity's pose here is an "anchor": {x, y, z, yaw, pitch}, its middle and its heading in Minecraft degrees.
+ * A ship's has a sixth value, its roll: it banks, and a camera mounted on it banks along.
  *
- * @param entity    the entity
+ * @param entity    the entity, or the ship
  * @param name      its name when attached, shown when it is not in the world
  * @param turn      the offset and direction turn with the entity
  * @param smoothing seconds of the entity's turning and bobbing that are averaged out (0 = rigid)
@@ -56,14 +58,14 @@ public record Attach(UUID entity, String name, boolean turn, double smoothing, @
             v[2] += anchor[2];
             return;
         }
-        double[] w = rotate(anchor[3], anchor[4], v[0], v[1], v[2]);
+        double[] w = rotate(anchor, v[0], v[1], v[2]);
         v[0] = anchor[0] + w[0];
         v[1] = anchor[1] + w[1];
         v[2] = anchor[2] + w[2];
         // The camera's direction turns with the entity as one rotation, so a camera looking back or to the side of a
         // diving arrow tilts the right way (adding the pitches only works for a camera looking forward).
         double roll = v.length > 5 ? v[5] : 0;
-        double[] ypr = angles(new Quaterniond(frame(anchor[3], anchor[4])).mul(camera(v[3], v[4], roll)));
+        double[] ypr = angles(frame(anchor).mul(camera(v[3], v[4], roll)));
         // Keep the yaw near the stored one plus the entity's heading, so blends between keys do not spin around.
         v[3] = v[3] + anchor[3] + PathEvaluator.wrapDegrees(ypr[0] - (v[3] + anchor[3]));
         v[4] = ypr[1];
@@ -80,6 +82,17 @@ public record Attach(UUID entity, String name, boolean turn, double smoothing, @
     /** The entity's frame (as {@link #rotate} turns offsets): a camera at its yaw and pitch, turned to face forward. */
     static Quaterniond frame(double yaw, double pitch) {
         return camera(yaw, pitch, 0).rotateY(Math.PI);
+    }
+
+    /** The frame of an anchor, with its roll if it has one. */
+    static Quaterniond frame(double[] anchor) {
+        return camera(anchor[3], anchor[4], anchor.length > 5 ? anchor[5] : 0).rotateY(Math.PI);
+    }
+
+    /** An anchor for something turned this way from facing south and level: the opposite of {@link #frame(double[])}. */
+    public static double[] anchor(double x, double y, double z, Quaterniondc turn) {
+        double[] ypr = angles(new Quaterniond(turn).rotateY(-Math.PI));
+        return new double[] {x, y, z, ypr[0], ypr[1], ypr[2]};
     }
 
     /** A camera rotation back to Minecraft's yaw, pitch and roll, in degrees. */
@@ -101,10 +114,26 @@ public record Attach(UUID entity, String name, boolean turn, double smoothing, @
         if (!turn) {
             return new CameraPose(dx, dy, dz, world.yaw(), world.pitch(), world.roll(), world.fov());
         }
-        double[] l = unrotate(anchor[3], anchor[4], dx, dy, dz);
-        double[] ypr = angles(frame(anchor[3], anchor[4]).conjugate().mul(camera(world.yaw(), world.pitch(), world.roll())));
+        double[] l = unrotate(anchor, dx, dy, dz);
+        double[] ypr = angles(frame(anchor).conjugate().mul(camera(world.yaw(), world.pitch(), world.roll())));
         return new CameraPose(l[0], l[1], l[2], (float) PathEvaluator.wrapDegrees(ypr[0]), (float) ypr[1], (float) ypr[2],
                 world.fov());
+    }
+
+    private static double[] rotate(double[] anchor, double x, double y, double z) {
+        if (anchor.length <= 5) {
+            return rotate(anchor[3], anchor[4], x, y, z);
+        }
+        Vector3d v = frame(anchor).transform(new Vector3d(x, y, z));
+        return new double[] {v.x, v.y, v.z};
+    }
+
+    private static double[] unrotate(double[] anchor, double x, double y, double z) {
+        if (anchor.length <= 5) {
+            return unrotate(anchor[3], anchor[4], x, y, z);
+        }
+        Vector3d v = frame(anchor).transformInverse(new Vector3d(x, y, z));
+        return new double[] {v.x, v.y, v.z};
     }
 
     /**

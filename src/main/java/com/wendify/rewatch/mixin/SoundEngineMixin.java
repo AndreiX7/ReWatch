@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * While a video is exported, sounds are written down for the video's soundtrack instead of being played. While a replay
@@ -31,6 +32,14 @@ public abstract class SoundEngineMixin {
         if (SoundCapture.isActive()) {
             SoundCapture.onPlay((SoundEngine) (Object) this, soundManager, sound);
             ci.cancel();
+        }
+    }
+
+    /** Whoever keeps a sound going asks this, and starts it anew if it is not: one written down counts as playing. */
+    @Inject(method = "isActive", at = @At("HEAD"), cancellable = true)
+    private void rewatch$captured(SoundInstance sound, CallbackInfoReturnable<Boolean> cir) {
+        if (SoundCapture.isActive()) {
+            cir.setReturnValue(SoundCapture.isPlaying(sound));
         }
     }
 

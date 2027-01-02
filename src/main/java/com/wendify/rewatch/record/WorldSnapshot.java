@@ -159,6 +159,9 @@ public final class WorldSnapshot {
             }
         }
 
+        // Before the entities: some of them live on a ship.
+        out.addAll(com.wendify.rewatch.compat.Ships.capture(level));
+
         // Blocks being broken right now, by others: the player's own cracks are never recorded, so nothing would end them.
         ((com.wendify.rewatch.mixin.LevelRendererAccessor) mc.levelRenderer).rewatch$destroyingBlocks().forEach((breaker, cracks) -> {
             if (breaker != player.getId()) {
@@ -177,6 +180,10 @@ public final class WorldSnapshot {
                 Packet<?> spawnData = complexSpawnData(entity);
                 if (spawnData != null) {
                     packets.add(spawnData);
+                }
+                if (com.wendify.rewatch.compat.Ships.isAboard(entity)) {
+                    // Its next steps count from its place on the ship.
+                    packets.add(com.wendify.rewatch.compat.Ships.teleport(entity, entity.getPositionCodec().decode(0, 0, 0)));
                 }
                 packets.addAll(entityState(entity));
                 out.addAll(packets);

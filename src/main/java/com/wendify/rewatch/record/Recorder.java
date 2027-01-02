@@ -241,6 +241,14 @@ public final class Recorder {
         }
     }
 
+    /** A mod's message that did not come over the connection; written as if it had. Ignored in replays. */
+    public static void onSideMessage(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        Recorder recorder = active;
+        if (recorder != null && !com.wendify.rewatch.replay.ReplaySession.isActive()) {
+            recorder.recordOwn(new net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(payload));
+        }
+    }
+
     /** A packet made up on the client (the player's own sounds), written as if the server had sent it. */
     void recordOwn(Packet<?> packet) {
         ProtocolInfo<?> protocol = connection.getInboundProtocol();
@@ -251,7 +259,7 @@ public final class Recorder {
             writer.write(new PacketRecord(timeMs(), PacketRecord.PHASE_PLAY, PacketCodec.encode(protocol, packet)));
         } catch (Throwable t) {
             if (skipped++ < 5) {
-                ReWatch.LOGGER.warn("Could not record own sound: {}", t.toString());
+                ReWatch.LOGGER.warn("Could not record {}: {}", packet.getClass().getSimpleName(), t.toString());
             }
         }
     }

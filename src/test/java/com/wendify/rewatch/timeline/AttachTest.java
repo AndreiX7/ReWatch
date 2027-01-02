@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.UUID;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 class AttachTest {
@@ -111,5 +113,58 @@ class AttachTest {
         assertEquals(true, a.sameMount(a.withSmoothing(0.7)));
         assertEquals(false, a.sameMount(a.withTurn(true)));
         assertEquals(false, a.sameMount(new Attach(UUID.randomUUID(), "", false, 0, null)));
+    }
+
+    @Test
+    void shipTurnsAreKeptInAnAnchor() {
+        for (double[] ypr : new double[][] {{0, 0, 0}, {123, 17, -25}, {-170, -60, 40}, {90, 5, 178}}) {
+            Quaterniond turn = new Quaterniond().rotationYXZ(Math.toRadians(ypr[0]), Math.toRadians(ypr[1]), Math.toRadians(ypr[2]));
+            double[] anchor = Attach.anchor(1, 2, 3, turn);
+            // The same place on the ship ends up where the ship itself turns it.
+            Vector3d at = turn.transform(new Vector3d(40, 7, -52)).add(1, 2, 3);
+            double[] v = {40, 7, -52, 0, 0, 0};
+            Attach.toWorld(anchor, true, v);
+            assertEquals(at.x, v[0], 1e-9);
+            assertEquals(at.y, v[1], 1e-9);
+            assertEquals(at.z, v[2], 1e-9);
+        }
+    }
+
+    @Test
+    void cameraOnABankingShipBanksWithIt() {
+        // A ship that flies the way it was built facing (south) and rolls 30 degrees to one side.
+        double[] anchor = Attach.anchor(0, 100, 0, new Quaterniond().rotationZ(Math.toRadians(30)));
+        double[] v = {0, 0, 0, 0, 0, 0};
+        Attach.toWorld(anchor, true, v);
+        assertEquals(0, PathEvaluator.wrapDegrees(v[3]), 1e-6);
+        assertEquals(0, v[4], 1e-6);
+        assertEquals(30, Math.abs(v[5]), 1e-6);
+        // Looking out along the wing, the same roll is a look up or down.
+        double[] w = {0, 0, 0, 90, 0, 0};
+        Attach.toWorld(anchor, true, w);
+        assertEquals(30, Math.abs(w[4]), 1e-6);
+        // And back: a camera put there in the world is stored as it sits on the ship.
+        CameraPose local = Attach.toLocal(anchor, true, new CameraPose(w[0], w[1], w[2], (float) w[3], (float) w[4], (float) w[5], 70));
+        assertEquals(90, PathEvaluator.wrapDegrees(local.yaw()), 1e-3);
+        assertEquals(0, local.pitch(), 1e-3);
+        assertEquals(0, PathEvaluator.wrapDegrees(local.roll()), 1e-3);
+    }
+
+    @Test
+    void shipBetweenTicksAndSteadied() {
+        AnchorHistory h = new AnchorHistory();
+        for (int t = 0; t <= 20; t++) {
+            h.put(t, Attach.anchor(t, 10 * t, 0, new Quaterniond().rotationZ(Math.toRadians(t < 20 ? 0 : 20))));
+        }
+        double[] half = h.raw(975);
+        assertEquals(19.5, half[0], 1e-9);
+        assertEquals(10, Math.abs(half[5]), 1e-6);
+        // Smoothing evens out the roll but leaves the camera at the ship's own height.
+        double[] steady = h.at(1000, 0.4);
+        assertEquals(200, steady[1], 1e-9);
+        assertEquals(2.2, Math.abs(steady[5]), 0.3);
+        // An older anchor without roll next to one with it is still read.
+        h.put(21, new double[] {21, 210, 0, 0, 0});
+        assertEquals(20.5, h.raw(1025)[0], 1e-9);
     }
 }

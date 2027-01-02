@@ -10,6 +10,7 @@ import com.wendify.rewatch.client.editor.EditorScreen;
 import com.wendify.rewatch.client.editor.EditorState;
 import com.wendify.rewatch.client.ui.Theme;
 import com.wendify.rewatch.compat.DistantHorizonsLand;
+import com.wendify.rewatch.compat.ShipBlocks;
 import com.wendify.rewatch.compat.SodiumLand;
 import com.wendify.rewatch.mixin.LevelRendererAccessor;
 import com.wendify.rewatch.replay.ReplaySession;
@@ -486,8 +487,9 @@ public final class ExportJob {
         boolean building = builder != null && ((PendingLand) builder).rewatch$pending();
         boolean farLand = DistantHorizonsLand.isPending(Util.getMillis());
         boolean sodium = SodiumLand.isPending();
+        boolean ships = mc.level != null && ShipBlocks.pending(mc.level);
         boolean light = mc.level != null && (!mc.level.isLightUpdateQueueEmpty() || mc.level.getLightEngine().hasLightWork());
-        return (searching ? "search " : "") + (building ? "building " : "") + (farLand ? "far land " : "") + (sodium ? "Sodium " : "")
+        return (searching ? "search " : "") + (building ? "building " : "") + (farLand ? "far land " : "") + (sodium ? "Sodium " : "") + (ships ? "ships " : "")
                 + (mc.levelRenderer.hasRenderedAllSections() ? "" : "waiting sections ") + (light ? "light " : "");
     }
 

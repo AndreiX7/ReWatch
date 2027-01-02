@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.wendify.rewatch.ReWatch;
+import com.wendify.rewatch.compat.Ships;
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.replay.ReplaySession;
 import com.wendify.rewatch.timeline.CameraPose;
@@ -190,8 +191,13 @@ public final class DepthOfField {
 
     // ------------------------------------------------------------------ click to focus
 
-    /** What a point on the screen shows: how far away it is, and the entity there if any. */
-    public record Pick(double distance, @Nullable Entity entity) {
+    /** What a point on the screen shows: how far away it is, and the entity or else the flying ship there if any. */
+    public record Pick(double distance, @Nullable Entity entity, @Nullable UUID ship) {
+        /** What is there by its id, or null for the land. */
+        @Nullable
+        public UUID target() {
+            return entity != null ? entity.getUUID() : ship;
+        }
     }
 
     /**
@@ -213,14 +219,14 @@ public final class DepthOfField {
         Vec3 to = from.add(dir.scale(PICK_RANGE));
         BlockHitResult block = mc.level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE,
                 CollisionContext.empty()));
-        double reach = block.getType() == HitResult.Type.MISS ? PICK_RANGE : block.getLocation().distanceTo(from);
+        double reach = block.getType() == HitResult.Type.MISS ? PICK_RANGE : Ships.toWorld(mc.level, block.getLocation()).distanceTo(from);
         Vec3 end = from.add(dir.scale(reach));
         Entity self = mc.player;
         EntityHitResult entity = self == null ? null : ProjectileUtil.getEntityHitResult(self, from, end,
                 new AABB(from, end).inflate(1), e -> e != self && !e.isSpectator() && e.isPickable(), reach * reach);
         if (entity != null) {
-            return new Pick(entity.getLocation().distanceTo(from), entity.getEntity());
+            return new Pick(entity.getLocation().distanceTo(from), entity.getEntity(), null);
         }
-        return block.getType() == HitResult.Type.MISS ? null : new Pick(reach, null);
+        return block.getType() == HitResult.Type.MISS ? null : new Pick(reach, null, Ships.idAt(mc.level, block.getLocation()));
     }
 }

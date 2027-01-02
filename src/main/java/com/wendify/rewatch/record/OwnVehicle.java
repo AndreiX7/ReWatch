@@ -1,15 +1,12 @@
 package com.wendify.rewatch.record;
 
-import io.netty.buffer.Unpooled;
+import com.wendify.rewatch.compat.Ships;
 import java.util.function.Consumer;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -65,7 +62,7 @@ final class OwnVehicle {
                 } else if (now != null || echoes == echoesAtLastTick) {
                     // The server's next steps count from the last position it sent, so the replay has to be there too.
                     // That position is complete only once nothing that was left out is still waiting to be handled.
-                    out.accept(teleport(steered, steered.getPositionCodec().decode(0, 0, 0)));
+                    out.accept(Ships.teleport(steered, steered.getPositionCodec().decode(0, 0, 0)));
                     steered = null;
                     steeredId = -1;
                 }
@@ -75,25 +72,9 @@ final class OwnVehicle {
                 steeredId = now.getId();
             }
             if (steered != null) {
-                out.accept(teleport(steered, steered.position()));
+                out.accept(Ships.teleport(steered, steered.position()));
             }
             echoesAtLastTick = echoes;
-        }
-    }
-
-    private static ClientboundTeleportEntityPacket teleport(Entity entity, Vec3 at) {
-        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-        try {
-            buf.writeVarInt(entity.getId());
-            buf.writeDouble(at.x);
-            buf.writeDouble(at.y);
-            buf.writeDouble(at.z);
-            buf.writeByte((byte) Mth.floor(entity.getYRot() * 256.0F / 360.0F));
-            buf.writeByte((byte) Mth.floor(entity.getXRot() * 256.0F / 360.0F));
-            buf.writeBoolean(entity.onGround());
-            return ClientboundTeleportEntityPacket.STREAM_CODEC.decode(buf);
-        } finally {
-            buf.release();
         }
     }
 }

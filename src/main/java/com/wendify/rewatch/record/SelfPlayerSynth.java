@@ -1,6 +1,7 @@
 package com.wendify.rewatch.record;
 
 import com.mojang.datafixers.util.Pair;
+import com.wendify.rewatch.compat.Ships;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -15,7 +16,6 @@ import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
-import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -41,6 +41,9 @@ final class SelfPlayerSynth {
     private byte[] lastEquipment = new byte[0];
     private int ticksSinceFullSync;
     private final OwnVehicle vehicle = new OwnVehicle();
+    /** The flying ship the player is on, or null. */
+    @Nullable
+    private Object ship;
 
     /** From the network thread: whether the server only repeats where the player steered their own vehicle to. */
     boolean isEcho(Packet<?> packet) {
@@ -51,6 +54,7 @@ final class SelfPlayerSynth {
     void reset() {
         lastLevel = null;
         lastPlayer = null;
+        ship = null;
         vehicle.reset();
     }
 
@@ -73,13 +77,14 @@ final class SelfPlayerSynth {
         }
 
         vehicle.tick(player, packets::add);
+        ship = Ships.shipOf(player, ship);
 
         // Position and body rotation: every tick something changed, and once a second anyway (as servers do).
         boolean moved = Double.isNaN(lastX) || player.getX() != lastX || player.getY() != lastY || player.getZ() != lastZ
                 || player.getYRot() != lastYaw || player.getXRot() != lastPitch || player.onGround() != lastOnGround;
         if (moved || ++ticksSinceFullSync >= 20) {
             if (!player.isPassenger()) {
-                packets.add(new ClientboundTeleportEntityPacket(player));
+                packets.add(Ships.teleport(player, Ships.sentPosition(player, ship)));
             } else {
                 // The seat sets a rider's position; their body still turns and looks up and down.
                 packets.add(new ClientboundMoveEntityPacket.Rot(player.getId(),

@@ -1,5 +1,6 @@
 package com.wendify.rewatch.client.editor;
 
+import com.wendify.rewatch.compat.Ships;
 import com.wendify.rewatch.ReWatchConfig;
 import com.wendify.rewatch.client.ui.Icons;
 import com.wendify.rewatch.client.ui.Segmented;
@@ -26,6 +27,7 @@ import com.wendify.rewatch.timeline.TrackKey;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -932,6 +934,10 @@ public final class EditorScreen extends Screen {
         if (e != null) {
             return e.getName().getString();
         }
+        Ships.Ship ship = minecraft.level == null ? null : Ships.byId(minecraft.level, a.entity(), 1F);
+        if (ship != null) {
+            return EntityPicker.shipName(ship);
+        }
         return a.name().isEmpty() ? Component.translatable("rewatch.attach.entity").getString() : a.name();
     }
 
@@ -942,7 +948,8 @@ public final class EditorScreen extends Screen {
         if (Math.abs(session.timeMs() - k.timeMs) > 25) {
             goTo(k);
         }
-        picker = new EntityPicker(k.id, inspectorX() - EntityPicker.W - 4, buttonY, height, e -> attachTo(k.id, e));
+        picker = new EntityPicker(k.id, inspectorX() - EntityPicker.W - 4, buttonY, height, e -> attachTo(k.id, e),
+                ship -> attachToShip(k.id, ship));
         picker.refresh(aimedEntity(), session.isSeeking());
     }
 
@@ -967,7 +974,7 @@ public final class EditorScreen extends Screen {
             action.accept(e);
         };
         picker = new EntityPicker(id, inspectorX() - EntityPicker.W - 4, Math.max(TOP_H + 4, Math.min(y, height - 200)),
-                height, pickerAction);
+                height, pickerAction, null);
         picker.refresh(aimedEntity(), session.isSeeking());
     }
 
@@ -986,6 +993,19 @@ public final class EditorScreen extends Screen {
 
     /** Attaches the selected keyframe to an entity, keeping where its camera is now. */
     private void attachTo(int keyframeId, Entity e) {
+        // Vehicles and projectiles carry the camera like a mount; players and mobs are followed.
+        boolean turn = e instanceof net.minecraft.world.entity.vehicle.VehicleEntity
+                || e instanceof net.minecraft.world.entity.projectile.Projectile;
+        attachTo(keyframeId, new Attach(e.getUUID(), e.getName().getString(), turn, Attach.DEFAULT_SMOOTHING, null), RideScout.rides(e));
+    }
+
+    /** Mounts it on a flying ship: rigidly, or the wing it sits on would move under it in every turn. */
+    private void attachToShip(int keyframeId, Ships.Ship ship) {
+        attachTo(keyframeId, new Attach(ship.id(), EntityPicker.shipName(ship), true, 0, null), false);
+    }
+
+    /** @param ride play on to find where its flight ends, for an end keyframe there */
+    private void attachTo(int keyframeId, Attach next, boolean ride) {
         Keyframe k = editor.selected();
         if (k == null || k.id != keyframeId) {
             closePicker();
@@ -995,11 +1015,7 @@ public final class EditorScreen extends Screen {
             flash(Component.translatable("rewatch.attach.waiting"));
             return;
         }
-        // Vehicles and projectiles carry the camera like a mount; players and mobs are followed.
-        boolean turn = e instanceof net.minecraft.world.entity.vehicle.VehicleEntity
-                || e instanceof net.minecraft.world.entity.projectile.Projectile;
-        Attach next = new Attach(e.getUUID(), e.getName().getString(), turn, Attach.DEFAULT_SMOOTHING, null);
-        double[] anchor = session.anchor(e.getUUID(), k.timeMs, next.smoothing());
+        double[] anchor = session.anchor(next.entity(), k.timeMs, next.smoothing());
         if (anchor == null) {
             flash(Component.translatable("rewatch.inspector.no_entity"));
             return;
@@ -1010,10 +1026,10 @@ public final class EditorScreen extends Screen {
         closePicker();
         flash(Component.translatable("rewatch.attach.done", next.name()));
         rebuild();
-        if (RideScout.rides(e)) {
+        if (ride) {
             // Arrows and other shots: ride it until it lands, with an end keyframe found by playing the flight.
             editor.stopPreview();
-            scout = new RideScout(k.id, e.getUUID(), next.smoothing(), k.timeMs, session);
+            scout = new RideScout(k.id, next.entity(), next.smoothing(), k.timeMs, session);
         }
     }
 
@@ -3069,7 +3085,7 @@ public final class EditorScreen extends Screen {
         Focus f = k != null ? k.value : session.camera().focus();
         Focus next;
         if (f != null && f.mode() == Focus.Mode.TARGET) {
-            next = p.entity() != null ? f.withTarget(p.entity().getUUID()).withDistance(p.distance()) : f.withDistance(p.distance());
+            next = p.target() != null ? f.withTarget(p.target()).withDistance(p.distance()) : f.withDistance(p.distance());
         } else {
             next = f == null ? Focus.manual(p.distance()) : f.withMode(Focus.Mode.MANUAL).withDistance(p.distance());
         }
@@ -3080,7 +3096,7 @@ public final class EditorScreen extends Screen {
         } else {
             session.camera().setFocus(next);
         }
-        flash(next.mode() == Focus.Mode.TARGET && p.entity() == null ? Component.translatable("rewatch.focus.no_target")
+        flash(next.mode() == Focus.Mode.TARGET && p.target() == null ? Component.translatable("rewatch.focus.no_target")
                 : com.wendify.rewatch.client.ClientEvents.focusMessage(next));
         rebuild();
     }
@@ -3108,6 +3124,12 @@ public final class EditorScreen extends Screen {
         HitResult far = view.pick(256, 1, false);
         if (far.getType() == HitResult.Type.MISS) {
             return null;
+        }
+        // On a flying ship: the ship, wherever it goes.
+        UUID ship = Ships.idAt(minecraft.level, far.getLocation());
+        Ships.Ship there = ship == null ? null : Ships.byId(minecraft.level, ship, 1F);
+        if (there != null) {
+            return Keyframe.Target.entity(ship, there.middle().x, there.middle().y, there.middle().z);
         }
         Vec3 p = far.getLocation();
         return Keyframe.Target.point(p.x, p.y, p.z);
@@ -3378,12 +3400,13 @@ public final class EditorScreen extends Screen {
         if (picker != null) {
             picker.render(g, mouseX, mouseY);
             // Outline what would be picked: the hovered row, else the entity under the mouse in the world.
-            Entity hover = picker.hovered(mouseX, mouseY);
+            EntityPicker.Row row = picker.hovered(mouseX, mouseY);
+            UUID hover = row == null ? null : row.id();
             if (hover == null && !picker.isOver(mouseX, mouseY) && inWorld(mouseX, mouseY)) {
                 DepthOfField.Pick p = DepthOfField.pick(mouseX / (double) width, mouseY / (double) height);
-                hover = p == null ? null : p.entity();
+                hover = p == null ? null : picker.keyframeId >= 0 ? p.target() : p.entity() == null ? null : p.entity().getUUID();
             }
-            editor.highlight = hover == null ? null : hover.getUUID();
+            editor.highlight = hover;
         }
         if (contextMenu != null) {
             contextMenu.render(g, mouseX, mouseY);
@@ -3584,6 +3607,11 @@ public final class EditorScreen extends Screen {
                     pickerAction.accept(p.entity());
                 } else if (p != null && p.entity() != null) {
                     attachTo(picker.keyframeId, p.entity());
+                } else if (p != null && p.ship() != null && picker.keyframeId >= 0) {
+                    Ships.Ship ship = Ships.byId(minecraft.level, p.ship(), 1F);
+                    if (ship != null) {
+                        attachToShip(picker.keyframeId, ship);
+                    }
                 } else {
                     flash(Component.translatable("rewatch.attach.missed"));
                 }

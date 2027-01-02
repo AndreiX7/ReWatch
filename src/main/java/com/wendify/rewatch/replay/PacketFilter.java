@@ -66,6 +66,10 @@ final class PacketFilter {
     /** The camera's entity id; far above anything a server hands out. */
     static final int CAMERA_ENTITY_ID = Integer.MAX_VALUE - 7;
 
+    /** Messages of Sable that open a second connection to the server, or act on the player who receives them. */
+    private static final java.util.Set<String> ABOUT_THE_PLAYER =
+            java.util.Set.of("sable:udp_activation", "sable:freeze_player", "sable:enter_gizmo_mode");
+
     private PacketFilter() {
     }
 
@@ -87,6 +91,9 @@ final class PacketFilter {
         if (packet instanceof ClientboundCustomPayloadPacket custom
                 && (custom.payload() instanceof ModdedNetworkQueryPayload || custom.payload() instanceof ModdedNetworkPayload
                 || custom.payload() instanceof ModdedNetworkSetupFailedPayload)) {
+            return null;
+        }
+        if (packet instanceof ClientboundCustomPayloadPacket custom && ABOUT_THE_PLAYER.contains(custom.payload().type().id().toString())) {
             return null;
         }
         if (packet instanceof ClientboundLoginPacket login) {

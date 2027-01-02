@@ -3,9 +3,11 @@ package com.wendify.rewatch.timeline;
 import java.util.Map;
 import java.util.TreeMap;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
 
 /**
- * Where one entity was at each game tick of the replay, as anchors {x, y, z, yaw, pitch}. Gives the anchor at any
+ * Where one entity was at each game tick of the replay, as anchors {x, y, z, yaw, pitch}, or for a flying ship
+ * {x, y, z, yaw, pitch, roll}. Gives the anchor at any
  * moment (between ticks it blends, as the game does), smooths turning and bobbing over a window of replay time, and
  * keeps answering with the last place the entity was seen once it is gone (an arrow that hit, a mob that died).
  * <p>
@@ -61,6 +63,9 @@ public final class AnchorHistory {
         if (now == null || smoothing <= 0) {
             return now;
         }
+        if (now.length > 5) {
+            return steadied(now, timeMs, smoothing);
+        }
         // Average height, heading and pitch over the window. Horizontal position is never averaged: a fast entity
         // would leave the camera behind.
         double y = 0, yaw = 0, pitch = 0;
@@ -75,6 +80,22 @@ public final class AnchorHistory {
             pitch += s[4];
         }
         return new double[] {now[0], y / SMOOTH_STEPS, now[2], yaw / SMOOTH_STEPS, pitch / SMOOTH_STEPS};
+    }
+
+    /**
+     * A ship: only its turning is averaged. It does not bob like a walking mob, and a height from a moment ago would
+     * leave the camera below a plane that climbs.
+     */
+    private double[] steadied(double[] now, double timeMs, double smoothing) {
+        Quaterniond here = Attach.frame(now), sum = new Quaterniond(0, 0, 0, 0);
+        for (int i = 0; i < SMOOTH_STEPS; i++) {
+            double[] s = blend(timeMs - smoothing * 1000 * i / (SMOOTH_STEPS - 1), true);
+            Quaterniond q = s == null ? new Quaterniond(here) : Attach.frame(s);
+            // Two opposite quaternions are the same turn.
+            double sign = q.dot(here) < 0 ? -1 : 1;
+            sum.set(sum.x + sign * q.x, sum.y + sign * q.y, sum.z + sign * q.z, sum.w + sign * q.w);
+        }
+        return Attach.anchor(now[0], now[1], now[2], sum.normalize());
     }
 
     /** The anchor at a time, blended between the ticks around it; held at the nearest end outside what was seen. */
@@ -103,6 +124,11 @@ public final class AnchorHistory {
         }
         double f = (k - lo.getKey()) / (double) (hi.getKey() - lo.getKey());
         double[] a = lo.getValue(), b = hi.getValue();
+        if (a.length > 5 && b.length > 5) {
+            // As the game draws a ship between two ticks.
+            return Attach.anchor(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f,
+                    Attach.frame(a).slerp(Attach.frame(b), f));
+        }
         return new double[] {
                 a[0] + (b[0] - a[0]) * f,
                 a[1] + (b[1] - a[1]) * f,

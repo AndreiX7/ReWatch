@@ -1,5 +1,6 @@
 package com.wendify.rewatch.client.editor;
 
+import com.wendify.rewatch.compat.Ships;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wendify.rewatch.replay.ReplaySession;
@@ -108,11 +109,15 @@ public final class PathRenderer {
     /** A box around the entity hovered in the entity list. */
     private static void outline(RenderLevelStageEvent event, Minecraft mc, java.util.UUID id) {
         net.minecraft.world.entity.Entity e = mc.level == null ? null : mc.level.getEntities().get(id);
-        if (e == null) {
-            return;
-        }
         Vec3 cam = event.getCamera().getPosition();
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        if (e == null) {
+            Ships.Ship ship = mc.level == null ? null : Ships.byId(mc.level, id, partial);
+            if (ship != null) {
+                outline(event, mc, ship, cam);
+            }
+            return;
+        }
         Vec3 at = e.getPosition(partial).subtract(e.position());
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
@@ -120,6 +125,20 @@ public final class PathRenderer {
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         net.minecraft.client.renderer.LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()),
                 e.getBoundingBox().inflate(0.1), 0.78F, 0.57F, 0.92F, 1F);
+        pose.popPose();
+        buffers.endBatch(RenderType.lines());
+    }
+
+    /** A box around a flying ship, turned as it is. */
+    private static void outline(RenderLevelStageEvent event, Minecraft mc, Ships.Ship ship, Vec3 cam) {
+        PoseStack pose = event.getPoseStack();
+        pose.pushPose();
+        pose.translate(ship.middle().x - cam.x, ship.middle().y - cam.y, ship.middle().z - cam.z);
+        pose.mulPose(new org.joml.Quaternionf(ship.turn()));
+        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        net.minecraft.client.renderer.LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()),
+                net.minecraft.world.phys.AABB.ofSize(Vec3.ZERO, ship.size().x, ship.size().y, ship.size().z).inflate(0.1),
+                0.78F, 0.57F, 0.92F, 1F);
         pose.popPose();
         buffers.endBatch(RenderType.lines());
     }
