@@ -20,6 +20,7 @@
     "FogRendererMixin",
     "InvisibleInReplayMixin",
     "KeptArrowHitMixin",
+    "LandBehindGapsMixin",
     "LandWithoutNeighborsMixin",
     "LevelRendererAccessor",
     "LevelWeatherAccessor",

@@ -35,7 +35,7 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".Sable")) {
             return installed("sable");
         }
-        if (mixinClassName.endsWith(".SodiumLandMixin")) {
+        if (mixinClassName.contains(".Sodium")) {
             return installed("sodium");
         }
         return true;

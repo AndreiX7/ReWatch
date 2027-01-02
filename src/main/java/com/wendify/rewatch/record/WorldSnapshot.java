@@ -1,5 +1,6 @@
 package com.wendify.rewatch.record;
 
+import com.wendify.rewatch.replay.ReplayLand;
 import com.mojang.datafixers.util.Pair;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -112,7 +113,7 @@ public final class WorldSnapshot {
                 level.getBiomeManager().biomeZoomSeed, mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(),
                 level.isDebug(), level.getLevelData().isFlat, player.getLastDeathLocation(), player.getPortalCooldown());
         out.add(new ClientboundLoginPacket(player.getId(), level.getLevelData().isHardcore(), connection.levels(), 20,
-                connection.serverChunkRadius, connection.serverSimulationDistance, player.isReducedDebugInfo(),
+                ReplayLand.recordedRadius(connection.serverChunkRadius), connection.serverSimulationDistance, player.isReducedDebugInfo(),
                 player.shouldShowDeathScreen(), player.getDoLimitedCrafting(), spawn, false));
 
         // Tab list, so player entities can be created and have skins.
@@ -154,7 +155,7 @@ public final class WorldSnapshot {
         AtomicReferenceArray<LevelChunk> chunks = storage.chunks;
         for (int i = 0; i < chunks.length(); i++) {
             LevelChunk chunk = chunks.get(i);
-            if (chunk != null && !chunk.isEmpty()) {
+            if (chunk != null && !chunk.isEmpty() && ReplayLand.isRecorded(storage, chunk.getPos().x, chunk.getPos().z)) {
                 out.add(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
             }
         }

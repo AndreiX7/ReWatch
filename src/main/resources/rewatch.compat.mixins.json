@@ -20,7 +20,10 @@
     "SableClockMixin",
     "SableMovementMixin",
     "SableTimeMixin",
+    "SodiumGapMixin",
     "SodiumLandMixin",
+    "SodiumOutsideMixin",
+    "SodiumSectionMixin",
     "SolidParticlesMixin"
   ],
   "injectors": {

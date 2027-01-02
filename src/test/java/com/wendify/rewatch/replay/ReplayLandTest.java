@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 class ReplayLandTest {
@@ -42,5 +43,35 @@ class ReplayLandTest {
     void keepsLandInASquareAroundTheCentre() {
         assertTrue(ReplayLand.keeps(5, 5, 32, 37, -27));
         assertFalse(ReplayLand.keeps(5, 5, 32, 38, 5));
+    }
+
+    @Test
+    void nothingIsBehindAGapWithLandAllAround() {
+        assertTrue(ReplayLand.behindGaps(3, -2, 16, ReplayLandTest::around).isEmpty());
+    }
+
+    @Test
+    void landSeenFromOutsideIsBehindAGap() {
+        var behind = ReplayLand.behindGaps(0, 20, 16, ReplayLandTest::around);
+        assertTrue(behind.contains(ChunkPos.asLong(0, 16)));
+        assertTrue(behind.contains(ChunkPos.asLong(-5, 8)));
+        assertFalse(behind.contains(ChunkPos.asLong(0, 17)));
+    }
+
+    @Test
+    void onlyLandBehindAMissingPieceIsBehindAGap() {
+        var behind = ReplayLand.behindGaps(0, 0, 16, (x, z) -> x != 3 || z != 0);
+        assertTrue(behind.contains(ChunkPos.asLong(4, 0)));
+        assertTrue(behind.contains(ChunkPos.asLong(16, 0)));
+        assertFalse(behind.contains(ChunkPos.asLong(-4, 0)));
+        assertFalse(behind.contains(ChunkPos.asLong(3, 5)));
+    }
+
+    @Test
+    void sectionsWithTheSurfaceStay() {
+        assertEquals(4, ReplayLand.sectionsBelow(71));
+        assertEquals(4, ReplayLand.sectionsBelow(64));
+        assertEquals(3, ReplayLand.sectionsBelow(63));
+        assertEquals(-1, ReplayLand.sectionsBelow(-1));
     }
 }
