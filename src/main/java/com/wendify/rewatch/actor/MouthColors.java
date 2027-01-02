@@ -135,12 +135,13 @@ public final class MouthColors {
                 bare[y][x] = base;
             }
         }
+        boolean[][] hair = hair(face);
         // Face colour: the most common colour of the lower face (rows 5-7, plus row 3 for faces with a big mouth).
         Map<Integer, int[]> buckets = new HashMap<>();
         for (int y : new int[] {3, 5, 6, 7}) {
             for (int x = 0; x < 8; x++) {
                 int c = face[y][x];
-                if (alpha(c) < 128) {
+                if (alpha(c) < 128 || hair[y][x]) {
                     continue;
                 }
                 int key = ((red(c) >> 4) << 8) | ((green(c) >> 4) << 4) | (blue(c) >> 4);
@@ -163,7 +164,7 @@ public final class MouthColors {
         for (int y = 5; y < 8; y++) {
             for (int x = 1; x < 7; x++) {
                 int c = face[y][x];
-                if (alpha(c) < 128) {
+                if (alpha(c) < 128 || hair[y][x]) {
                     continue;
                 }
                 if (luminance(c) < skinLum * 0.78 && distance(c, skin) > 40) {
@@ -188,6 +189,41 @@ public final class MouthColors {
         }
         int teeth = mix(0xFFECE8DC, lightest, 0.4);
         return new Palette(lip, inside, teeth, cover(bare), cover(face));
+    }
+
+    /**
+     * Long dark hair that hangs over the face must not count as skin or as a painted mouth (the lips would get the
+     * hair's colour). Hair is what has the colours of the two top rows, but only when enough lighter face is left
+     * below it; a bald head, a helmet or a mob has no such face and keeps every pixel.
+     */
+    private static boolean[][] hair(int[][] face) {
+        boolean[][] hair = new boolean[8][8];
+        int left = 0;
+        double leftLum = 0, hairLum = 0;
+        for (int x = 0; x < 8; x++) {
+            hairLum += (luminance(face[0][x]) + luminance(face[1][x])) / 16;
+        }
+        for (int y = 5; y < 8; y++) {
+            for (int x = 0; x < 8; x++) {
+                int c = face[y][x];
+                for (int i = 0; i < 16 && !hair[y][x]; i++) {
+                    hair[y][x] = distance(c, face[i / 8][i % 8]) < 40;
+                }
+                if (!hair[y][x] && alpha(c) >= 128) {
+                    left++;
+                    leftLum += luminance(c);
+                }
+            }
+        }
+        if (left < 6 || leftLum / left < hairLum * 2) {
+            return new boolean[8][8];
+        }
+        for (int x = 0; x < 8; x++) {
+            for (int i = 0; i < 16 && !hair[3][x]; i++) {
+                hair[3][x] = distance(face[3][x], face[i / 8][i % 8]) < 40;
+            }
+        }
+        return hair;
     }
 
     /** Lips against the skin around them: darker, or clearly redder. */

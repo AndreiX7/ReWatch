@@ -55,6 +55,29 @@ class MouthColorsTest {
         assertTrue(Math.abs(r - b) < 20, "stays neutral for a neutral face");
     }
 
+    @Test
+    void longHairOverTheFaceDoesNotColourTheLips() {
+        int h = 0xFF1E0B05, m = 0xFF4B1B0D, s = 0xFFFBD7BD, l = 0xFFFDE9D5, c = 0xFFC2A186, e = 0xFF000000;
+        int[][] face = {{h, h, h, h, h, h, h, h}, {h, m, m, m, m, m, m, h}, {h, m, m, m, m, m, m, h}, {h, m, m, m, m, m, m, h},
+                {m, m, e, m, m, e, m, m}, {m, m, h, s, m, h, h, m}, {m, l, c, s, s, c, l, m}, {h, m, l, l, l, l, m, h}};
+        MouthColors.Palette p = MouthColors.fromImage(new MouthColors.Pixels() {
+            public int width() {
+                return 64;
+            }
+
+            public int height() {
+                return 64;
+            }
+
+            public int argb(int x, int y) {
+                return x >= 8 && x < 16 && y >= 8 && y < 16 ? face[y - 8][x - 8] : 0;
+            }
+        });
+        int r = (p.lip() >> 16) & 0xFF, b = p.lip() & 0xFF;
+        assertTrue(r > 0x80, "a shade of the skin, not of the hair: " + Integer.toHexString(p.lip()));
+        assertTrue(r > b, "keeps the skin's hue");
+    }
+
     /** A face of one colour with dark pixels at the given {x, row} places. */
     private static int[][] coverOf(int[]... dark) {
         int[][] face = new int[8][8];
